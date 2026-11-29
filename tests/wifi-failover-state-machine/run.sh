@@ -55,21 +55,34 @@ stop() {
 }
 trap stop EXIT
 
-# Liveness is a growing poll count (DEBUG_POLL=1 writes one line per poll), not
-# kill -0: a child bash has not reaped yet still answers kill -0.
+# Liveness is a growing poll count (DEBUG_POLL=1 writes one line per poll),
+# never kill -0: a child bash has not reaped yet still answers kill -0, and a
+# daemon blocked in a hook for a second is not dead either. When the count
+# stalls, /proc/<pid>/stat settles it: state Z (or no process left) means it
+# exited, and `wait` then returns at once with its status.
 alive() {
-	local before after status=0
+	local before after stat state status=0 deadline=$(( EPOCHSECONDS + 3 ))
 	before="$(grep -c 'DEBUG poll=' "$LOG" || true)"
-	sleep 1
-	after="$(grep -c 'DEBUG poll=' "$LOG" || true)"
-	if [ "$after" -gt "$before" ]; then
-		return 0
-	fi
-	if kill -0 "$DAEMON_PID" 2>/dev/null; then
-		fail "the daemon stopped polling but is still running (hung)"
-	fi
-	wait "$DAEMON_PID" 2>/dev/null || status=$?
-	fail "the daemon died (exit status ${status})"
+	while :; do
+		after="$(grep -c 'DEBUG poll=' "$LOG" || true)"
+		if [ "$after" -gt "$before" ]; then
+			return 0
+		fi
+		# The state follows the ") " that closes comm; comm itself may hold spaces.
+		stat="$(cat "/proc/$DAEMON_PID/stat" 2>/dev/null || true)"
+		state="${stat##*) }"
+		state="${state%% *}"
+		case "$state" in
+		"Z" | "")
+			wait "$DAEMON_PID" 2>/dev/null || status=$?
+			fail "the daemon died (exit status ${status})"
+			;;
+		esac
+		if [ "$EPOCHSECONDS" -ge "$deadline" ]; then
+			fail "the daemon stopped polling for 3s but is still running (hung)"
+		fi
+		sleep 0.2
+	done
 }
 
 # within <seconds> <ERE> <what>: the journal must match within the budget.

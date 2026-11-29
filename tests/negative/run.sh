@@ -224,10 +224,14 @@ group_hotdirmigrate() {
 		'modules/hot-dir-migrate/default.nix' 's|^          pkgs.util-linux$|          # util-linux stripped|'
 }
 
-# ── wififailover: the gateway-resolution + dual-wan conflict classes, plus
-# the two reachability guards ──
-# The mutations build the VIOLATING CONFIG in the contract fixture (the
-# module's assertions must throw); the check itself is wifi-failover-contract.
+# ── wififailover: the gateway-resolution + dual-wan conflict classes, the
+# reachability guards, and the watch daemon's decision logic ──
+# The eval legs build the VIOLATING CONFIG in the contract fixture (the
+# module's assertions or the contract pins must throw). The state-machine
+# legs mutate watch.sh and build wifi-failover-state-machine (the SAME script
+# against mocked ip/ping; a failure carries the harness marker). The three
+# VM legs build wifi-failover-vm (~4min each) and prove the runtime pins bite
+# against a real kernel.
 group_wififailover() {
 	run_case wififailover green-control wifi-failover-contract pass - \
 		'tests/wifi-failover-contract.nix' '-'
@@ -239,8 +243,38 @@ group_wififailover() {
 	# that got the dual-wan probe disabled; the module must refuse it.
 	run_case wififailover failover-window-too-short wifi-failover-contract fail 'must cover at least two' \
 		'tests/wifi-failover-contract.nix' 's|probeFailoverAfter = 30;|probeFailoverAfter = 5;|'
+	run_case wififailover failback-window-too-short wifi-failover-contract fail 'must be at least one probe' \
+		'tests/wifi-failover-contract.nix' 's|probeFailbackAfter = 120;|probeFailbackAfter = 2;|'
 	run_case wififailover demote-metric-too-low wifi-failover-contract fail 'must be at least 1000' \
 		'tests/wifi-failover-contract.nix' 's|probeDemoteMetric = 10000;|probeDemoteMetric = 999;|'
+	# Strict reverse-path filtering drops every probe reply that arrives on
+	# the interface without the best default route; the module must set loose
+	# mode on BOTH of its interfaces (the pin names each).
+	run_case wififailover rpf-strict wifi-failover-contract fail 'loose reverse-path filtering on the primary interface' \
+		'modules/wifi-failover/default.nix' 's|rp_filter" = 2;|rp_filter" = 1;|'
+	run_case wififailover rpf-in-carrier-only-mode wifi-failover-contract fail 'carrier-only mode must leave reverse-path filtering alone' \
+		'modules/wifi-failover/default.nix' 's|boot.kernelSysctl = lib.mkIf cfg.reachabilityCheck.enable {|boot.kernelSysctl = {|'
+	# State-machine legs: the bug shapes the first rewrite of watch.sh
+	# actually carried (a bare `|| return` under set -e exits 1 and kills the
+	# loop on every "window not elapsed" path) and the behaviors that only
+	# the mocked scenarios can prove cheaply.
+	run_case wififailover sm-bare-return wifi-failover-state-machine fail 'the daemon died' \
+		'modules/wifi-failover/watch.sh' 's/|| return 0/|| return/'
+	run_case wififailover sm-startup-window-unseeded wifi-failover-state-machine fail 'daemon start during an outage: the journal never matched' \
+		'modules/wifi-failover/watch.sh' 's|fail_since=$(( EPOCHSECONDS - PROBE_FAILOVER_AFTER + 2 \* PROBE_INTERVAL ))|fail_since=0|'
+	run_case wififailover sm-cable-flap-repins wifi-failover-state-machine fail 'cable back in an outage' \
+		'modules/wifi-failover/watch.sh' 's|&& \[ "$probe" = "down" \]; then|\&\& [ "$probe" = "never" ]; then|'
+	run_case wififailover sm-eviction-stripped wifi-failover-state-machine fail 'pinned evicted: the route table never became' \
+		'modules/wifi-failover/watch.sh' 's|^\t\t\tdel_primary_defaults "FAILOVER: pinned default route re-appeared while the uplink is unreachable; removing it again" keep-demoted$|\t\t\ttrue|'
+	run_case wififailover sm-demoted-route-missing wifi-failover-state-machine fail 'ISP dead: the route table never became' \
+		'modules/wifi-failover/watch.sh' 's|ip -4 route replace default via|ip -4 route replaceX default via|'
+	# VM legs (real kernel, hardened unit, strict rp_filter host).
+	run_case wififailover vm-rpf-strict wifi-failover-vm fail 'ISP dead: the daemon journal never showed' \
+		'modules/wifi-failover/default.nix' 's|rp_filter" = 2;|rp_filter" = 1;|'
+	run_case wififailover vm-raw-cap-stripped wifi-failover-vm fail 'cable in: the daemon journal never showed' \
+		'modules/wifi-failover/default.nix' 's|then "CAP_NET_ADMIN CAP_NET_RAW"|then "CAP_NET_ADMIN"|'
+	run_case wififailover vm-demote-outranks-fallback wifi-failover-vm fail 'the demoted primary must lose against the fallback' \
+		'modules/wifi-failover/watch.sh' 's|metric "${DEMOTE_METRIC}"; then|metric 1; then|'
 }
 
 # ── lib: the pure-eval contracts (tests/lib-eval.nix) must bite ──

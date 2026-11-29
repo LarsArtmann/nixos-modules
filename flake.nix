@@ -79,6 +79,13 @@
               inherit lib pkgs;
               module = ./modules/wifi-failover;
             };
+            # Decision-level regression for the watch daemon: the same script
+            # against mocked ip and ping (about a minute, every system), next
+            # to the real-kernel VM test below (minutes, x86_64 only).
+            wifi-failover-state-machine = import ./tests/wifi-failover-state-machine.nix {
+              inherit lib pkgs;
+              module = ./modules/wifi-failover;
+            };
             timeout-audit-contract = import ./tests/timeout-audit-contract.nix {
               inherit lib pkgs;
               module = ./modules/timeout-audit;

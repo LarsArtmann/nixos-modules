@@ -23,9 +23,11 @@ and re-adds on carrier return).
     pollIntervalSeconds = 1;
     trustFallbackInterface = true;
     # Opt-in: fail over on a dead ISP while the cable stays linked.
-    # reachabilityCheck.enable = true;
-    # fallbackUsageAlertBytes = 5 * 1024 * 1024 * 1024; # usage alert cadence
-    # alertCommand = ./alert-hook;                      # <event> <summary> <body>
+    reachabilityCheck.enable = true;
+    fallbackUsageAlertBytes = 5 * 1024 * 1024 * 1024; # usage alert cadence
+    # The EXECUTABLE of a hook (not its package root), run as
+    # `<hook> <event> <summary> <body>`; null disables every alert.
+    alertCommand = "${alertHook}/bin/wifi-failover-alert";
   };
 }
 ```
@@ -61,14 +63,32 @@ and re-adds on carrier return).
   "never ISP-probe-based" stance: the retired dual-wan probe failed over on
   2x 2s blips, and the difference is sustained evidence plus a verified
   fallback. STANDBY model, never ECMP: the fallback is typically a metered
-  phone hotspot — no packet splitting. Fallback traffic is measured, never
+  phone hotspot (no packet splitting). Fallback traffic is measured, never
   capped.
+- ONE evidence rule everywhere, shorter only at a daemon start: the first
+  window after a start is two probe intervals (three silent rounds), because
+  every deploy restarts the unit and a start must not black-hole the box for a
+  whole window. One silent round never fails over. A cable flap during an
+  outage resumes demoted and never re-pins the dead uplink.
+- Both probes need LOOSE reverse-path filtering on their interface, so
+  enabling the check sets `rp_filter = 2` on exactly the primary and the
+  fallback interface. Strict mode drops every probe reply that arrives on the
+  interface that does not hold the best default route: the fallback could
+  never be verified while the primary is pinned, nor the primary probed back
+  while it is demoted. The kernel uses the larger of the `all` and the
+  per-interface value, so a strict host stays strict on every other
+  interface.
+- When neither path works (ISP dead, hotspot off or itself internet-less)
+  nothing is rerouted: the daemon writes a `HOLD:` journal line at most every
+  five minutes and sends an `outage` alert (repeated every 30 minutes); the
+  first answer through the primary ends it with `outage-over`.
 - Journal markers (pinned by tests): `FAILOVER: carrier lost`,
-  `FAILOVER: uplink unreachable`, `RESTORE: carrier back`,
-  `RESTORE: uplink reachable`, `HOLD:`, `FALLBACK ACTIVE:`,
-  `FALLBACK USAGE:`.
-- A daemon restart during an outage does not re-pin a dead uplink: one
-  startup probe decides whether to start on the fallback.
+  `FAILOVER: uplink unreachable`, `FAILOVER: pinned default route
+  re-appeared`, `RESTORE: carrier back`, `RESTORE: uplink reachable`, `HOLD:`,
+  `FALLBACK ACTIVE:`, `FALLBACK USAGE:`.
+- Alert events (`alertCommand`): `failover`, `usage`, `restore`,
+  `fallback-lost`, `outage`, `outage-over`. A failing hook is logged and a
+  hanging one is cut off after ten seconds; neither stops the daemon.
 - An eval-time assertion rejects enabling this together with a
   `services.dual-wan` option when one is declared.
 - Fleet integrations (service registry entries, monitoring) are deliberately
@@ -78,3 +98,15 @@ and re-adds on carrier return).
   site where the registry option is always declared.
 - `DEBUG_POLL=1` in the unit environment emits per-poll carrier/last-state
   journal lines for diagnosis.
+
+## Tests
+
+- `checks.*.wifi-failover-state-machine` (about a minute, every system): the
+  real `watch.sh` against mocked `ip` and `ping`; eleven scenarios assert every
+  decision, journal marker and alert event, including the ones a VM cannot
+  time (a one-second blip, a hanging hook). Start here.
+- `checks.x86_64-linux.wifi-failover-vm` (minutes): the deployed binary in its
+  hardened unit against a real kernel, under a strict-`rp_filter` host: real
+  demotion, real traffic through the fallback, the raw-socket capability.
+- `tests/negative/` group `wififailover`: every pin above with the mutation
+  that must break it.
