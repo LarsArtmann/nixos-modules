@@ -274,12 +274,14 @@ in {
         isp_down()
         wait_demoted(demotes, "ISP dead for the restart")
         # What a deploy does: restart the unit while the network config
-        # re-installs the pinned route.
+        # re-installs the pinned route. Stopped first, so the running daemon
+        # cannot evict the route before the start.
+        machine.succeed(f"systemctl stop {UNIT}")
         machine.succeed(f"ip route add {PINNED}")
         carrier_ups = seen(r"ethfail carrier UP")
         restore_back = seen(r"RESTORE: carrier back")
         demotes = seen(DEMOTE)
-        machine.succeed(f"systemctl restart {UNIT}")
+        machine.succeed(f"systemctl start {UNIT}")
         wait_new(r"ethfail carrier UP", carrier_ups, "restart")
         wait_demoted(demotes, "restart during an outage")
         assert seen(r"RESTORE: carrier back") == restore_back, "wifi-failover-vm: a daemon start during an outage must not re-pin the dead uplink"
