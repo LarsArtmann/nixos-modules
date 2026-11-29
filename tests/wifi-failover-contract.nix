@@ -44,6 +44,7 @@
   # tests/negative/ can mutate exactly one of them into an invalid shape.
   probeInterval = 5;
   probeFailoverAfter = 30;
+  probeFailbackAfter = 120;
   probeDemoteMetric = 10000;
   usageAlertBytes = 5000000000;
 
@@ -87,35 +88,42 @@
       map toString (lib.toList (serviceOf eval).serviceConfig.CapabilityBoundingSet)
     );
 
+  # Pins are NAMED clauses in a list, not a hand-nested throwIfNot chain:
+  # allHold throws naming every clause that failed, so a negative-harness
+  # marker is exactly the clause a mutation broke (and nobody counts parens).
+  clause = name: ok: {inherit name ok;};
+  allHold =
+    label: clauses:
+    let
+      failed = map (c: c.name) (lib.filter (c: !c.ok) clauses);
+    in
+      if failed == []
+      then true
+      else
+        throw
+        "wifi-failover contract (${label}) failed:
+  ${lib.concatStringsSep "\n  " failed}";
+
   eval = evalWith {gateway = "192.168.9.1";};
   svc = serviceOf eval;
   env = envOf eval;
-  pins =
-    lib.throwIfNot (builtins.any (e: lib.hasPrefix "GW=192.168.9.1" e) env)
-    "wifi-failover contract: the resolved gateway must be injected as the GW environment variable (the daemon re-adds the primary route via it)"
-    (lib.throwIfNot (builtins.any (e: e == "ENO1_IF=eno1") env)
-      "wifi-failover contract: the primary interface env var must reflect ethernetInterface"
-      (lib.throwIfNot (builtins.any (e: e == "FALLBACK_IF=wlan0") env)
-        "wifi-failover contract: the fallback interface env var must reflect fallbackInterface"
-        (lib.throwIfNot (builtins.any (e: lib.hasPrefix "POLL_INTERVAL=" e) env)
-          "wifi-failover contract: the poll interval env var must be present"
-          (lib.throwIfNot (builtins.elem "wlan0" eval.config.networking.firewall.trustedInterfaces)
-            "wifi-failover contract: the fallback interface must be trusted by default (LAN-equivalent trust model)"
-            (lib.throwIfNot (builtins.elem "multi-user.target" svc.wantedBy)
-              "wifi-failover contract: the unit must be wanted by multi-user.target"
-              (lib.throwIfNot (lib.hasSuffix "bin/wifi-failover-watch" (builtins.toString svc.serviceConfig.ExecStart))
-                "wifi-failover contract: ExecStart must run the packaged watch daemon"
-                # Default stance: carrier-only, no raw socket, no hook.
-                (lib.throwIfNot (builtins.elem "PROBE_ENABLED=0" env)
-                  "wifi-failover contract: without reachabilityCheck the probe must be disabled (carrier-only is the default stance)"
-                  (lib.throwIfNot (!(lib.hasInfix "CAP_NET_RAW" (capsOf eval)))
-                    "wifi-failover contract: the raw-socket capability must be granted only when the reachability probe is enabled"
-                    (builtins.toJSON {
-                      environment = env;
-                      trustedInterfaces = eval.config.networking.firewall.trustedInterfaces;
-                      inherit (svc) wantedBy;
-                      execStart = builtins.toString svc.serviceConfig.ExecStart;
-                  })))))))));
+
+  carrierOnlyClauses = [
+    (
+      clause
+      "the resolved gateway must be injected as the GW environment variable (the daemon re-adds the primary route via it)"
+      (builtins.any (e: lib.hasPrefix "GW=192.168.9.1" e) env)
+    )
+    (clause "the primary interface env var must reflect ethernetInterface" (builtins.any (e: e == "ENO1_IF=eno1") env))
+    (clause "the fallback interface env var must reflect fallbackInterface" (builtins.any (e: e == "FALLBACK_IF=wlan0") env))
+    (clause "the poll interval env var must be present" (builtins.any (e: lib.hasPrefix "POLL_INTERVAL=" e) env))
+    (clause "the fallback interface must be trusted by default (LAN-equivalent trust model)" (builtins.elem "wlan0" eval.config.networking.firewall.trustedInterfaces))
+    (clause "the unit must be wanted by multi-user.target" (builtins.elem "multi-user.target" svc.wantedBy))
+    (clause "ExecStart must run the packaged watch daemon" (lib.hasSuffix "bin/wifi-failover-watch" (builtins.toString svc.serviceConfig.ExecStart)))
+    (clause "without reachabilityCheck the probe must be disabled (carrier-only is the default stance)" (builtins.elem "PROBE_ENABLED=0" env))
+    (clause "the raw-socket capability must be granted only when the reachability probe is enabled" (!(lib.hasInfix "CAP_NET_RAW" (capsOf eval))))
+    (clause "carrier-only mode must leave reverse-path filtering alone" (!(eval.config.boot.kernelSysctl ? "net.ipv4.conf.eno1.rp_filter")))
+  ];
 
   evalProbe =
     evalWith {
@@ -124,6 +132,7 @@
         enable = true;
         intervalSeconds = probeInterval;
         failoverAfterSeconds = probeFailoverAfter;
+        failbackAfterSeconds = probeFailbackAfter;
         demoteMetric = probeDemoteMetric;
       };
       fallbackUsageAlertBytes = usageAlertBytes;
@@ -131,35 +140,42 @@
       alertCommand = "${alertSink}/bin/wifi-failover-alert-sink";
     };
   envProbe = envOf evalProbe;
-  failedProbe = failedAssertions evalProbe;
-  pinsProbe =
-    lib.throwIfNot (builtins.elem "PROBE_ENABLED=1" envProbe)
-    "wifi-failover contract: reachabilityCheck.enable must turn the probe on in the daemon environment"
-    (lib.throwIfNot (builtins.elem "PROBE_TARGETS=1.1.1.1,9.9.9.9" envProbe)
-      "wifi-failover contract: the probe targets must reach the daemon as a comma-separated list"
-      (lib.throwIfNot (builtins.elem "PROBE_INTERVAL=${toString probeInterval}" envProbe)
-        "wifi-failover contract: the probe interval env var must reflect intervalSeconds"
-        (lib.throwIfNot (builtins.elem "PROBE_FAILOVER_AFTER=${toString probeFailoverAfter}" envProbe)
-          "wifi-failover contract: the failover window env var must reflect failoverAfterSeconds"
-          (lib.throwIfNot (builtins.elem "DEMOTE_METRIC=${toString probeDemoteMetric}" envProbe)
-            "wifi-failover contract: the demote metric env var must reflect demoteMetric"
-            (lib.throwIfNot (builtins.elem "USAGE_ALERT_BYTES=${toString usageAlertBytes}" envProbe)
-              "wifi-failover contract: the usage alert cadence env var must reflect fallbackUsageAlertBytes"
-              (lib.throwIfNot (builtins.any (e: lib.hasPrefix "ALERT_COMMAND=" e && lib.hasSuffix "bin/wifi-failover-alert-sink" e) envProbe)
-                "wifi-failover contract: the alert hook path must reach the daemon environment"
-                (lib.throwIfNot (lib.hasInfix "CAP_NET_RAW" (capsOf evalProbe))
-                  "wifi-failover contract: the reachability probe needs CAP_NET_RAW (ping -I <iface> opens a raw socket)"
-                  (builtins.toJSON {
-                    environment = envProbe;
-                    capabilities = capsOf evalProbe;
-                  }))))))));
+  sysctlProbe = evalProbe.config.boot.kernelSysctl;
+
+  reachabilityClauses = [
+    (clause "reachabilityCheck.enable must turn the probe on in the daemon environment" (builtins.elem "PROBE_ENABLED=1" envProbe))
+    (clause "the probe targets must reach the daemon as a comma-separated list" (builtins.elem "PROBE_TARGETS=1.1.1.1,9.9.9.9" envProbe))
+    (clause "the probe interval env var must reflect intervalSeconds" (builtins.elem "PROBE_INTERVAL=${toString probeInterval}" envProbe))
+    (clause "the failover window env var must reflect failoverAfterSeconds" (builtins.elem "PROBE_FAILOVER_AFTER=${toString probeFailoverAfter}" envProbe))
+    (clause "the failback window env var must reflect failbackAfterSeconds" (builtins.elem "PROBE_FAILBACK_AFTER=${toString probeFailbackAfter}" envProbe))
+    (clause "each ping must wait probeTimeoutSeconds for its reply" (builtins.elem "PROBE_TIMEOUT=2" envProbe))
+    (clause "the demote metric env var must reflect demoteMetric" (builtins.elem "DEMOTE_METRIC=${toString probeDemoteMetric}" envProbe))
+    (clause "the usage alert cadence env var must reflect fallbackUsageAlertBytes" (builtins.elem "USAGE_ALERT_BYTES=${toString usageAlertBytes}" envProbe))
+    (
+      clause "the alert hook path must reach the daemon environment as the EXECUTABLE, not the package root"
+      (builtins.any (e: lib.hasPrefix "ALERT_COMMAND=" e && lib.hasSuffix "bin/wifi-failover-alert-sink" e) envProbe)
+    )
+    (clause "the reachability probe needs CAP_NET_RAW (ping -I <iface> opens a raw socket)" (lib.hasInfix "CAP_NET_RAW" (capsOf evalProbe)))
+    (clause "the reachability probes need loose reverse-path filtering on the primary interface (rp_filter 2)" (sysctlProbe."net.ipv4.conf.eno1.rp_filter" or null == 2))
+    (clause "the reachability probes need loose reverse-path filtering on the fallback interface (rp_filter 2)" (sysctlProbe."net.ipv4.conf.wlan0.rp_filter" or null == 2))
+  ];
 
   contract =
     if failedAssertions eval != []
     then throw "wifi-failover contract: module assertions failed:\n${lib.concatStringsSep "\n" (failedAssertions eval)}"
-    else if failedProbe != []
-    then throw "wifi-failover contract: module assertions failed:\n${lib.concatStringsSep "\n" failedProbe}"
-    else pins + pinsProbe;
+    else if (failedAssertions evalProbe) != []
+    then throw "wifi-failover contract: module assertions failed:\n${lib.concatStringsSep "\n" (failedAssertions evalProbe)}"
+    else
+      builtins.toJSON {
+        carrierOnly = allHold "carrier-only fixture" carrierOnlyClauses;
+        reachability = allHold "reachability fixture" reachabilityClauses;
+        environment = env;
+        environmentProbe = envProbe;
+        trustedInterfaces = eval.config.networking.firewall.trustedInterfaces;
+        inherit (svc) wantedBy;
+        execStart = builtins.toString svc.serviceConfig.ExecStart;
+        capabilities = capsOf evalProbe;
+      };
 in
   pkgs.runCommand "wifi-failover-contract" {
     inherit contract;

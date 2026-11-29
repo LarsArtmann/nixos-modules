@@ -25,7 +25,16 @@
 # primary, and the route is promoted back after failbackAfterSeconds of
 # consecutive answers. Strict standby, never ECMP (the fallback is a metered
 # hotspot). Fallback traffic is measured, never capped: fallbackUsageAlertBytes
-# and alertCommand carry the figures to the consumer.
+# and alertCommand carry the figures to the consumer; when neither path works
+# nothing is rerouted and an outage alert says so.
+#
+# Two consequences live in the config below. Both probes need LOOSE
+# reverse-path filtering on the interface they arrive on (strict rp_filter
+# drops every reply that enters through the interface without the best default
+# route), so enabling the check sets it on both interfaces. And the evidence
+# rule is the same at a daemon start as mid-run, only shorter: three silent
+# rounds instead of a whole failover window, because a deploy restarts this
+# unit during outages too.
 #
 # Fleet integrations (service registry entries, monitoring wiring) are
 # consumer-side: import this module and layer them at the delegation site.
@@ -69,7 +78,7 @@
   };
 in {
   options.services.wifi-failover = {
-    enable = mkEnableOption "carrier-based standby failover from static ethernet to NetworkManager WiFi";
+    enable = mkEnableOption "standby failover from static ethernet to a WiFi fallback (cable carrier trigger, plus an opt-in uplink reachability check)";
 
     ethernetInterface = mkOption {
       type = types.nonEmptyStr;
@@ -136,7 +145,9 @@ in {
         description = ''
           Seconds of continuous silence from every target before the primary
           route is demoted. Must cover at least two rounds (asserted): the
-          retired dual-wan probe failed over on 2x 2s blips.
+          retired dual-wan probe failed over on 2x 2s blips. The FIRST window
+          after a daemon start is shorter, two probe intervals, because every
+          deploy restarts the unit; one silent round still never fails over.
         '';
       };
 
@@ -178,19 +189,37 @@ in {
       type = types.nullOr types.path;
       default = null;
       description = ''
-        Executable run as `<alertCommand> <event> <summary> <body>` on
-        fallback-traffic events: failover (the fallback became the active
-        default), usage (see fallbackUsageAlertBytes), restore (the primary
-        route is back) and fallback-lost (no default route left). Best-effort:
-        a failing command is logged and never stops the daemon. Reaching a
-        desktop session from this root system unit needs the machined user
-        bus proxy, which is the consumer's concern (fleet integrations are
+        Executable run as `<alertCommand> <event> <summary> <body>`:
+        failover (the fallback became the active default), usage (see
+        fallbackUsageAlertBytes), restore (the primary route is back),
+        fallback-lost (no usable default route is left), outage (neither
+        path reaches the internet; repeated every 30 minutes) and
+        outage-over (the uplink answers again after an outage).
+        Best-effort: a failing command is logged and a hanging one is cut
+        off after ten seconds; neither stops the daemon. Reaching a desktop
+        session from this root system unit needs the machined user bus
+        proxy, which is the consumer's concern (fleet integrations are
         consumer-side).
       '';
     };
   };
 
   config = lib.mkIf cfg.enable {
+    # Both probes need LOOSE reverse-path filtering on the interface they
+    # arrive on. Strict mode (rp_filter 1) drops every reply that enters
+    # through the interface that does not hold the best default route: the
+    # fallback can never be verified while the primary is pinned, and the
+    # demoted primary can never be probed back. Loose mode still validates
+    # the source against the routing table, just not against the arrival
+    # interface. The kernel uses the LARGER of the all and the per-interface
+    # value, so a strict host stays strict on every other interface. systemd
+    # applies the per-interface entry when the interface appears (its udev
+    # rules run systemd-sysctl on every net device add).
+    boot.kernelSysctl = lib.mkIf cfg.reachabilityCheck.enable {
+      "net.ipv4.conf.${cfg.ethernetInterface}.rp_filter" = 2;
+      "net.ipv4.conf.${cfg.fallbackInterface}.rp_filter" = 2;
+    };
+
     assertions = [
       {
         assertion = resolvedGateway != null;
@@ -206,8 +235,8 @@ in {
         message = ''
           services.wifi-failover conflicts with services.dual-wan — both manage
           the ${cfg.ethernetInterface}/fallback default route. dual-wan is
-          probe-based ECMP+MPTCP (active-active), wifi-failover is carrier-based
-          standby (active-passive). Enable exactly one.
+          probe-based ECMP+MPTCP (active-active), wifi-failover is standby
+          (active-passive, one default route at a time). Enable exactly one.
         '';
       }
       {

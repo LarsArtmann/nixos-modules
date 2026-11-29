@@ -259,6 +259,7 @@ isp down
 within 10 'FAILOVER: uplink unreachable for [0-9]+s \(carrier up\); demoting pinned default route \(' "ISP dead"
 table_becomes "ISP dead" "$demoted" "$standby"
 within 5 'FALLBACK ACTIVE: default route now wlan0 \(uplink unreachable through eth0 for [0-9]+s \(cable still connected\)\)' "fallback episode"
+hook_within 5 '^failover\|' "failover alert"
 [ "$(alerts failover)" -eq 1 ] || fail "one failover alert expected, got $(alerts failover)"
 within 5 'uplink=down' "verdict after demotion"
 
