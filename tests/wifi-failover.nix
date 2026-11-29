@@ -31,7 +31,7 @@
 # proves that wins under a strict host, including for interfaces that appear
 # after boot (udev applies the per-interface entry on net add).
 #
-+# The node also refuses unprivileged ICMP echo sockets (ping_group_range):
+# The node also refuses unprivileged ICMP echo sockets (ping_group_range):
 # without the unit's CAP_NET_RAW, `ping -I <iface>` would otherwise leave
 # through ping's datagram-socket fallback and the capability pin could not
 # bite (the 2026-11-29 harness run passed with the capability stripped).
