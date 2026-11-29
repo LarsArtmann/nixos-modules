@@ -56,7 +56,7 @@ stop() {
 trap stop EXIT
 
 # Liveness is a growing poll count (DEBUG_POLL=1 writes one line per poll), not
-# kill -0: a child bash has not always reaped is still kill -0.
+# kill -0: a child bash has not reaped yet still answers kill -0.
 alive() {
 	local before after status=0
 	before="$(grep -c 'DEBUG poll=' "$LOG" || true)"
@@ -80,6 +80,38 @@ within() {
 		if [ "$EPOCHSECONDS" -ge "$deadline" ]; then
 			alive
 			fail "$what: the journal never matched /$regex/ within ${seconds}s"
+		fi
+		sleep 0.1
+	done
+}
+
+# within_after <seconds> <ERE> <count> <what>: like within, but the match count
+# must exceed <count> (for markers an earlier phase of the scenario already
+# wrote once).
+within_after() {
+	local seconds="$1" regex="$2" count="$3" what="$4" deadline=$(( EPOCHSECONDS + $1 ))
+	while [ "$(grep -cE -- "$regex" "$LOG" || true)" -le "$count" ]; do
+		kill -0 "$DAEMON_PID" 2>/dev/null || alive
+		if [ "$EPOCHSECONDS" -ge "$deadline" ]; then
+			alive
+			fail "$what: no new match for /$regex/ within ${seconds}s"
+		fi
+		sleep 0.1
+	done
+}
+
+count_log() { grep -cE -- "$1" "$LOG" || true; }
+
+# hook_within <seconds> <ERE> <what>: the alert hook's log must match within
+# the budget (the journal marker is written just before the hook runs, so a
+# scenario never counts events without this wait).
+hook_within() {
+	local seconds="$1" regex="$2" what="$3" deadline=$(( EPOCHSECONDS + $1 ))
+	while ! grep -qE -- "$regex" "$WFSM_ALERTS"; do
+		kill -0 "$DAEMON_PID" 2>/dev/null || alive
+		if [ "$EPOCHSECONDS" -ge "$deadline" ]; then
+			alive
+			fail "$what: the hook never received /$regex/ within ${seconds}s (events so far: $(tr '\n' ';' <"$WFSM_ALERTS"))"
 		fi
 		sleep 0.1
 	done
@@ -114,14 +146,11 @@ reset() {
 # rounds, three-second windows and a usage alert every 200000 bytes.
 daemon() {
 	(
-		export ENO1_IF=eth0 FALLBACK_IF=wlan0 GW=192.168.0.1 POLL_INTERVAL=0.2 DEBUG_POLL=1
-		export PROBE_ENABLED=1 PROBE_TARGETS="$isp_target,$hotspot_target" PROBE_INTERVAL=1
-		export PROBE_FAILOVER_AFTER=3 PROBE_FAILBACK_AFTER=3 PROBE_TIMEOUT=1 DEMOTE_METRIC=10000
-		export USAGE_ALERT_BYTES=200000
-		for assignment in "$@"; do
-			export "$assignment"
-		done
-		exec bash "$WATCH"
+		# env applies its assignments left to right, so a scenario's override wins.
+		exec env ENO1_IF=eth0 FALLBACK_IF=wlan0 GW=192.168.0.1 POLL_INTERVAL=0.2 DEBUG_POLL=1 \
+			PROBE_ENABLED=1 PROBE_TARGETS="$isp_target,$hotspot_target" PROBE_INTERVAL=1 \
+			PROBE_FAILOVER_AFTER=3 PROBE_FAILBACK_AFTER=3 PROBE_TIMEOUT=1 DEMOTE_METRIC=10000 \
+			USAGE_ALERT_BYTES=200000 "$@" bash "$WATCH"
 	) >>"$LOG" 2>&1 &
 	DAEMON_PID=$!
 }
@@ -132,8 +161,7 @@ cable() {
 
 # bytes <iface> <rx> <tx>: the interface's byte counters.
 bytes() {
-	printf '%s\n%s\n' "$2" "$3" >"$WFSM_SYSFS/class/net/$1/statistics/rx_bytes"
-	sed -i '1!d' "$WFSM_SYSFS/class/net/$1/statistics/rx_bytes"
+	printf '%s\n' "$2" >"$WFSM_SYSFS/class/net/$1/statistics/rx_bytes"
 	printf '%s\n' "$3" >"$WFSM_SYSFS/class/net/$1/statistics/tx_bytes"
 }
 
@@ -157,14 +185,35 @@ forbid() {
 		fail "$2: the route table still holds '$1'"
 	fi
 }
-# table_is <what> <line>...: exactly these lines, in this order.
+# table_matches <line>...: true when the table holds exactly these lines
+# (order is the kernel's business, the mock's file order is not meaningful).
+table_matches() {
+	[ "$(sort "$WFSM_ROUTES" | tr '\n' ';')" = "$(printf '%s\n' "$@" | sort | tr '\n' ';')" ]
+}
+
+# table_is <what> <line>...: the table is exactly these lines RIGHT NOW (for
+# "nothing must have changed" checks behind a marker that follows the action).
 table_is() {
 	local what="$1"
 	shift
-	if [ "$(tr '\n' ';' <"$WFSM_ROUTES")" != "$(printf '%s\n' "$@" | tr '\n' ';')" ]; then
-		fail "$what: the route table is '$(tr '\n' ';' <"$WFSM_ROUTES")', expected '$(printf '%s\n' "$@" | tr '\n' ';')'"
-	fi
+	table_matches "$@" || fail "$what: the route table is '$(sort "$WFSM_ROUTES" | tr '\n' ';')', expected '$(printf '%s\n' "$@" | sort | tr '\n' ';')'"
 }
+# table_becomes <what> <line>...: exactly these lines within five seconds. A
+# journal marker is written BEFORE the action it announces, so every assertion
+# that follows an action waits for the table to converge.
+table_becomes() {
+	local what="$1" deadline=$(( EPOCHSECONDS + 5 ))
+	shift
+	while ! table_matches "$@"; do
+		kill -0 "$DAEMON_PID" 2>/dev/null || alive
+		if [ "$EPOCHSECONDS" -ge "$deadline" ]; then
+			alive
+			fail "$what: the route table never became '$(printf '%s\n' "$@" | sort | tr '\n' ';')' (it is '$(sort "$WFSM_ROUTES" | tr '\n' ';')')"
+		fi
+		sleep 0.1
+	done
+}
+
 alerts() { grep -c "^$1|" "$WFSM_ALERTS" || true; }
 rounds() { grep -c . "$WFSM_PROBES/$1/calls/$2" || true; }
 
@@ -173,25 +222,29 @@ seconds_in() {
 	grep -oE -- "$1" "$LOG" | grep -oE '[0-9]+' | head -n 1 || true
 }
 
-healthy() {
+cable_in() {
 	within 5 'eth0 carrier UP' "cable in"
-	within 5 'uplink=up' "healthy uplink"
 	table_is "healthy" "$pinned" "$standby"
+}
+
+healthy() {
+	cable_in
+	within 5 'uplink=up' "healthy uplink"
 }
 
 # ── 1. Cable out and in: the carrier trigger, carrier-only mode ─────────────
 SCENARIO="cable"
 reset
 daemon PROBE_ENABLED=0
-healthy
+cable_in
 journal_lacks 'starting uplink reachability check' "carrier-only mode"
 cable down
 within 5 'FAILOVER: carrier lost on eth0 — removing pinned default route' "cable out"
-table_is "cable out" "$standby"
+table_becomes "cable out" "$standby"
 within 5 'FALLBACK ACTIVE: default route now wlan0 \(cable disconnected \(eth0 carrier lost\)\)' "cable-out notice"
 cable up
 within 5 'RESTORE: carrier back on eth0 — default route via 192.168.0.1 re-added' "cable back"
-table_is "cable back" "$pinned" "$standby"
+table_becomes "cable back" "$pinned" "$standby"
 within 5 'FALLBACK USAGE: total [0-9]+ bytes through wlan0 over [0-9]+s on fallback' "cable-back usage total"
 alive
 stop
@@ -203,7 +256,7 @@ daemon
 healthy
 isp down
 within 10 'FAILOVER: uplink unreachable for [0-9]+s \(carrier up\); demoting pinned default route \(' "ISP dead"
-table_is "ISP dead" "$demoted" "$standby"
+table_becomes "ISP dead" "$demoted" "$standby"
 within 5 'FALLBACK ACTIVE: default route now wlan0 \(uplink unreachable through eth0 for [0-9]+s \(cable still connected\)\)' "fallback episode"
 [ "$(alerts failover)" -eq 1 ] || fail "one failover alert expected, got $(alerts failover)"
 within 5 'uplink=down' "verdict after demotion"
@@ -211,8 +264,7 @@ within 5 'uplink=down' "verdict after demotion"
 # A deploy re-installs the pinned route mid-outage: evicted at the next round.
 printf '%s\n' "$pinned" >>"$WFSM_ROUTES"
 within 5 'FAILOVER: pinned default route re-appeared while the uplink is unreachable; removing it again' "pinned re-installed"
-forbid "$pinned" "pinned evicted"
-require "$demoted" "pinned evicted"
+table_becomes "pinned evicted" "$demoted" "$standby"
 
 # The uplink flaps before it holds: the failback window restarts at every
 # silent round, so the promote must come a whole window after the final up.
@@ -223,13 +275,13 @@ sleep 1.2
 isp up
 up_since=$EPOCHSECONDS
 within 10 'RESTORE: uplink reachable again for [0-9]+s; primary default route via 192.168.0.1 re-added' "ISP back"
-table_is "ISP back" "$pinned" "$standby"
+table_becomes "ISP back" "$pinned" "$standby"
 failback_for="$(seconds_in 'RESTORE: uplink reachable again for [0-9]+s')"
 if [ "${failback_for:-0}" -lt 3 ] || [ $(( EPOCHSECONDS - up_since )) -lt 3 ]; then
 	fail "failback needs a whole window after the final answer: promoted after ${failback_for:-?}s"
 fi
 within 5 'FALLBACK USAGE: total [0-9]+ bytes through wlan0 over [0-9]+s on fallback' "usage total at failback"
-[ "$(alerts restore)" -ge 1 ] || fail "a restore alert must reach the hook"
+hook_within 5 '^restore\|' "restore alert at failback"
 alive
 stop
 
@@ -244,9 +296,10 @@ within 10 'HOLD: uplink unreachable through eth0 for [0-9]+s but fallback wlan0 
 table_is "HOLD" "$pinned"
 journal_lacks 'FAILOVER:' "HOLD"
 journal_lacks 'FALLBACK ACTIVE' "HOLD"
+hook_within 5 '^outage\|' "outage alert"
 [ "$(alerts outage)" -eq 1 ] || fail "one outage alert expected, got $(alerts outage)"
 isp up
-within 5 'uplink=up' "ISP back"
+hook_within 5 '^outage-over\|' "outage-over alert"
 [ "$(alerts outage-over)" -eq 1 ] || fail "one outage-over alert expected, got $(alerts outage-over)"
 table_is "ISP back from HOLD" "$pinned"
 alive
@@ -261,10 +314,12 @@ hotspot down
 isp down
 within 10 'HOLD: uplink unreachable through eth0 for [0-9]+s but fallback wlan0 is not usable \(no answer to the probe\); keeping the primary route' "HOLD with a dead hotspot"
 table_is "HOLD" "$pinned" "$standby"
+hook_within 5 '^outage\|' "outage alert"
 [ "$(alerts outage)" -eq 1 ] || fail "one outage alert expected, got $(alerts outage)"
 hotspot up
 within 10 'FAILOVER: uplink unreachable for [0-9]+s \(carrier up\); demoting pinned default route \(' "the hotspot came up mid-outage"
-table_is "late fallback" "$demoted" "$standby"
+table_becomes "late fallback" "$demoted" "$standby"
+hook_within 5 '^failover\|' "failover alert after the late fallback"
 [ "$(alerts failover)" -eq 1 ] || fail "the failover alert supersedes the outage, got $(alerts failover)"
 alive
 stop
@@ -284,7 +339,7 @@ if [ "$(rounds eth0 "$isp_target")" -lt 3 ]; then
 	fail "one silent round must never fail over: only $(rounds eth0 "$isp_target") round(s) before the demotion"
 fi
 journal_lacks 'RESTORE: carrier back' "daemon start during an outage"
-table_is "started demoted" "$demoted" "$standby"
+table_becomes "started demoted" "$demoted" "$standby"
 alive
 stop
 
@@ -297,14 +352,14 @@ isp down
 within 10 'FAILOVER: uplink unreachable for' "ISP dead"
 cable down
 within 5 'FAILOVER: carrier lost on eth0' "cable out while demoted"
-table_is "cable out" "$standby"
+table_becomes "cable out" "$standby"
 cable up
 within 5 'FAILOVER: carrier back on eth0 but the uplink was unreachable before the cable went out; keeping the primary route demoted' "cable back in an outage"
 journal_lacks 'RESTORE: carrier back' "cable flap during an outage"
-table_is "resumed demoted" "$demoted" "$standby"
+table_becomes "resumed demoted" "$demoted" "$standby"
 isp up
 within 10 'RESTORE: uplink reachable again for' "ISP back"
-table_is "ISP back" "$pinned" "$standby"
+table_becomes "ISP back" "$pinned" "$standby"
 alive
 stop
 
@@ -318,7 +373,7 @@ within 10 'FAILOVER: uplink unreachable for' "ISP dead"
 within 5 'FALLBACK ACTIVE' "fallback episode"
 [ "$(alerts usage)" -eq 0 ] || fail "no usage alert before any traffic"
 bytes wlan0 150000 100000
-within 3 'FALLBACK USAGE: [0-9]+ bytes through wlan0 after [0-9]+s on fallback' "first usage marker"
+hook_within 3 '^usage\|' "first usage alert"
 [ "$(alerts usage)" -eq 1 ] || fail "one usage alert at 250000 bytes, got $(alerts usage)"
 sleep 1
 [ "$(alerts usage)" -eq 1 ] || fail "no second alert before the next threshold, got $(alerts usage)"
@@ -341,6 +396,7 @@ within 10 'FAILOVER: uplink unreachable for' "ISP dead"
 within 5 'FALLBACK ACTIVE' "fallback episode"
 printf '%s\n' "$demoted" >"$WFSM_ROUTES"
 within 3 'FALLBACK USAGE: [0-9]+ bytes through wlan0 over [0-9]+s; fallback route gone, no usable default route left' "fallback lost"
+hook_within 3 '^fallback-lost\|' "fallback-lost alert"
 [ "$(alerts fallback-lost)" -eq 1 ] || fail "one fallback-lost alert expected, got $(alerts fallback-lost)"
 alive
 stop
@@ -351,11 +407,12 @@ reset
 daemon
 healthy
 # A cable cycle first: only a daemon's FIRST window is the short one.
+ups="$(count_log 'uplink=up')"
 cable down
 within 5 'FAILOVER: carrier lost on eth0' "cable out"
 cable up
 within 5 'RESTORE: carrier back on eth0' "cable back"
-within 5 'uplink=up' "healthy again"
+within_after 5 'uplink=up' "$ups" "healthy again"
 isp down
 sleep 1
 isp up
@@ -375,7 +432,7 @@ within 5 'FALLBACK ACTIVE' "cable out"
 within 5 'WARN: alert command failed or timed out \(event failover\)' "hook failure"
 cable up
 within 5 'RESTORE: carrier back on eth0' "cable back"
-table_is "cable back" "$pinned" "$standby"
+table_becomes "cable back" "$pinned" "$standby"
 alive
 stop
 
@@ -395,7 +452,7 @@ if [ $(( EPOCHSECONDS - marked )) -gt 4 ]; then
 	fi
 cable up
 within 5 'RESTORE: carrier back on eth0' "cable back"
-table_is "cable back" "$pinned" "$standby"
+table_becomes "cable back" "$pinned" "$standby"
 alive
 stop
 

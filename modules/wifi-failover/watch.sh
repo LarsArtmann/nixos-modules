@@ -242,9 +242,9 @@ resume_demoted() {
 	# went out, so the primary route returns DEMOTED and stays there until the
 	# failback window proves the uplink again. A network config that
 	# re-installs the pinned route on carrier gain is evicted at once.
-	del_primary_defaults "FAILOVER: carrier back on ${ENO1_IF} but the uplink was unreachable before the cable went out; keeping the primary route demoted" keep-demoted
+	del_primary_defaults "FAILOVER: pinned default route re-installed on carrier gain while the uplink is unreachable; removing it again" keep-demoted
 	ensure_demoted_default
-	log "active default route now: $(active_default)"
+	log "FAILOVER: carrier back on ${ENO1_IF} but the uplink was unreachable before the cable went out; keeping the primary route demoted (active default route now: $(active_default))"
 }
 
 promote_primary() {
