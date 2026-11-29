@@ -29,8 +29,9 @@ set -euo pipefail
 #     instead of failoverAfterSeconds, so the box is not blackholed for a whole
 #     window; it is never zero, because the first packet after a link comes up
 #     can be lost to neighbour resolution and one silent round must never fail
-#     over. A cable flap during an outage resumes demoted: the primary route is
-#     not re-pinned for the rest of the window.
+#     over. A cable flap during an outage, and a daemon start into its own
+#     demotion, resume demoted: the primary route is not re-pinned until the
+#     uplink answers again.
 #   - Both probes need LOOSE reverse-path filtering on their interface (the
 #     module sets it): strict rp_filter drops every reply that arrives on the
 #     interface that does not hold the best default route, which is exactly
@@ -247,6 +248,13 @@ resume_demoted() {
 	log "FAILOVER: carrier back on ${ENO1_IF} but the uplink was unreachable before the cable went out; keeping the primary route demoted (active default route now: $(active_default))"
 }
 
+resume_at_start() {
+	probe="down"
+	fallback_reason="uplink unreachable before the daemon restarted (demoted primary default route found at start)"
+	fallback_inherited=1
+	log "FAILOVER: demoted primary default route found at daemon start; keeping the uplink demoted until it answers again (active default route now: $(active_default))"
+}
+
 promote_primary() {
 	# The uplink answered for PROBE_FAILBACK_AFTER: drop the demoted copy and
 	# put the metric-0 default back.
@@ -396,6 +404,10 @@ usage_tick() {
 			note="Data use is logged and alerted every $(human_bytes "$USAGE_ALERT_BYTES")"
 		fi
 		log "FALLBACK ACTIVE: default route now ${FALLBACK_IF} (${fallback_reason})"
+		if [ "$fallback_inherited" = "1" ]; then
+			fallback_inherited=0
+			return 0
+		fi
 		alert failover "Internet now via ${FALLBACK_IF}" "${fallback_reason}. ${note}."
 		return 0
 	fi
@@ -443,6 +455,7 @@ hold_alerted=0
 # Fallback usage episode.
 fallback_active=0
 fallback_reason="unknown"
+fallback_inherited=0
 usage_base=0
 usage_last=0
 usage_alerted=0
@@ -459,6 +472,8 @@ while true; do
 			log "${ENO1_IF} carrier UP"
 			if [ "$PROBE_ENABLED" = "1" ] && [ "$probe" = "down" ]; then
 				resume_demoted
+			elif [ "$PROBE_ENABLED" = "1" ] && [ "$first_up" = "1" ] && ! has_pinned_default && has_demoted_default; then
+				resume_at_start
 			else
 				add_primary_default "RESTORE: carrier back on ${ENO1_IF} — default route via ${GW} re-added (primary again, fallback ${FALLBACK_IF} stays as hot standby)"
 				probe="unknown"

@@ -268,6 +268,13 @@ group_wififailover() {
 		'modules/wifi-failover/watch.sh' 's|^\t\t\tdel_primary_defaults "FAILOVER: pinned default route re-appeared while the uplink is unreachable; removing it again" keep-demoted$|\t\t\ttrue|'
 	run_case wififailover sm-demoted-route-missing wifi-failover-state-machine fail 'ISP dead: the route table never became' \
 		'modules/wifi-failover/watch.sh' 's|ip -4 route replace default via|ip -4 route replaceX default via|'
+	# The 2026-11-29 pre-fix shape: a daemon start into its own demotion
+	# re-pinned the dead route for the short first window and announced a
+	# failover that was no transition.
+	run_case wififailover sm-restart-repins wifi-failover-state-machine fail 'restart into the demotion: the journal must not match' \
+		'modules/wifi-failover/watch.sh' 's|elif \[ "$PROBE_ENABLED" = "1" \] && \[ "$first_up" = "1" \] && ! has_pinned_default && has_demoted_default; then|elif false; then|'
+	run_case wififailover sm-restart-announces wifi-failover-state-machine fail 'a restart into the demotion must not announce a failover' \
+		'modules/wifi-failover/watch.sh' 's|^\t\t\tfallback_inherited=0$|\t\t\ttrue|'
 	# VM legs (real kernel, hardened unit, strict rp_filter host).
 	run_case wififailover vm-rpf-strict wifi-failover-vm fail 'ISP dead: the daemon journal never showed' \
 		'modules/wifi-failover/default.nix' 's|rp_filter" = 2;|rp_filter" = 1;|'

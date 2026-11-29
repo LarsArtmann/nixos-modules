@@ -35,8 +35,9 @@
 #   boot tolerance, carrier out/in, ISP dead (demote + traffic through the
 #   fallback), usage alert, re-installed pinned route evicted, ISP back
 #   (promote), cable flap in an outage (resume demoted, never re-pin), daemon
-#   restart in an outage (short first window), HOLD (hotspot route gone),
-#   fallback route lost while active.
+#   restart in an outage (bare: resume demoted; with the route re-installed by
+#   a deploy: short first window), HOLD (hotspot route gone), fallback route
+#   lost while active.
 #
 # Failure marker for tests/negative/: "wifi-failover-vm:".
 {pkgs}: let
@@ -268,14 +269,26 @@ in {
         isp_up()
         wait_promoted(promotes, "ISP back after the flap")
 
-    # --- Leg 9: a daemon restart during an outage does not re-pin either ---
-    with machine.nested("daemon restart during an outage"):
+    # --- Leg 9: a bare daemon restart during an outage resumes demoted ---
+    with machine.nested("bare daemon restart during an outage"):
         demotes = seen(DEMOTE)
         isp_down()
         wait_demoted(demotes, "ISP dead for the restart")
-        # What a deploy does: restart the unit while the network config
-        # re-installs the pinned route. Stopped first, so the running daemon
-        # cannot evict the route before the start.
+        restore_back = seen(r"RESTORE: carrier back")
+        failovers = len(re.findall(r"^failover\|", alerts(), re.MULTILINE))
+        polls = seen(r"DEBUG poll=3 ")
+        machine.succeed(f"systemctl stop {UNIT}")
+        machine.succeed(f"systemctl start {UNIT}")
+        wait_new(r"FAILOVER: demoted primary default route found at daemon start; keeping the uplink demoted", 0, "restart into the demotion")
+        wait_new(r"DEBUG poll=3 ", polls, "a few rounds after the restart")
+        assert seen(r"RESTORE: carrier back") == restore_back, "wifi-failover-vm: a daemon restart during an outage must not re-pin the dead uplink"
+        assert first_default() == STANDBY, f"wifi-failover-vm: a restart into the demotion must keep the fallback first, got: {first_default()}"
+        assert len(re.findall(r"^failover\|", alerts(), re.MULTILINE)) == failovers, "wifi-failover-vm: a restart into the demotion is no failover and must not announce one"
+
+    # --- Leg 10: a deploy-style restart re-installs the pinned route: evicted ---
+    with machine.nested("daemon restart with the pinned route re-installed"):
+        # Stopped first, so the running daemon cannot evict the route before
+        # the start.
         machine.succeed(f"systemctl stop {UNIT}")
         machine.succeed(f"ip route add {PINNED}")
         carrier_ups = seen(r"ethfail carrier UP")
@@ -290,7 +303,7 @@ in {
         isp_up()
         wait_promoted(promotes, "ISP back after the restart")
 
-    # --- Leg 10: ISP dead and the hotspot route gone: HOLD, nothing moves ---
+    # --- Leg 11: ISP dead and the hotspot route gone: HOLD, nothing moves ---
     with machine.nested("HOLD without a fallback"):
         machine.succeed(f"ip route del {STANDBY}")
         isp_down()
@@ -307,7 +320,7 @@ in {
         assert first_default() == PINNED, "wifi-failover-vm: nothing may change across an outage hold"
         machine.succeed(f"ip route add {STANDBY}")
 
-    # --- Leg 11: the fallback route vanishes while it carries traffic ---
+    # --- Leg 12: the fallback route vanishes while it carries traffic ---
     with machine.nested("fallback route lost while active"):
         demotes = seen(DEMOTE)
         isp_down()
@@ -324,7 +337,7 @@ in {
         isp_up()
         wait_promoted(promotes, "ISP back after the fallback returned")
 
-    # --- Leg 12: the daemon survived it all; every event reached the hook ---
+    # --- Leg 13: the daemon survived it all; every event reached the hook ---
     machine.succeed("systemctl is-active wifi-failover.service")
     hook_log = alerts()
     print("wifi-failover alert hook received:\n" + hook_log)

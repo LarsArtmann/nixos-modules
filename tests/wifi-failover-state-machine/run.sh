@@ -232,6 +232,20 @@ table_becomes() {
 }
 
 alerts() { grep -c "^$1|" "$WFSM_ALERTS" || true; }
+alerts_become() {
+	local seconds="$1" event="$2" count="$3" what="$4" deadline=$(( EPOCHSECONDS + $1 )) got=0
+	while [ "$got" -lt "$count" ]; do
+		got="$(alerts "$event")"
+		[ "$got" -lt "$count" ] || break
+		kill -0 "$DAEMON_PID" 2>/dev/null || alive
+		if [ "$EPOCHSECONDS" -ge "$deadline" ]; then
+			alive
+			fail "$what: the hook received $got '$event' event(s) within ${seconds}s, expected $count"
+		fi
+		sleep 0.1
+	done
+	[ "$got" -eq "$count" ] || fail "$what: expected $count '$event' events, got $got"
+}
 rounds() { grep -c . "$WFSM_PROBES/$1/calls/$2" || true; }
 
 # Seconds named in a journal marker ("... for 12s ...").
@@ -396,8 +410,7 @@ hook_within 10 '^usage\|' "first usage alert"
 sleep 1
 [ "$(alerts usage)" -eq 1 ] || fail "no second alert before the next threshold, got $(alerts usage)"
 bytes wlan0 200000 250000
-sleep 1
-[ "$(alerts usage)" -eq 2 ] || fail "the second threshold at 450000 bytes, got $(alerts usage)"
+alerts_become 10 usage 2 "second usage alert"
 isp up
 within 30 'RESTORE: uplink reachable again for' "ISP back"
 within 20 'FALLBACK USAGE: total [0-9]+ bytes through wlan0 over [0-9]+s on fallback' "episode total"
@@ -474,4 +487,26 @@ table_becomes "cable back" "$pinned" "$standby"
 alive
 stop
 
-echo "wifi-failover-state-machine: 11 scenarios passed"
+# ── 12. A daemon start into its own demotion resumes demoted, never re-pins ──
+SCENARIO="restart-demoted"
+reset
+isp down
+printf '%s\n%s\n' "$demoted" "$standby" >"$WFSM_ROUTES"
+daemon
+within 20 'FAILOVER: demoted primary default route found at daemon start; keeping the uplink demoted until it answers again' "restart into the demotion"
+journal_lacks 'RESTORE: carrier back' "restart into the demotion"
+journal_lacks 'FAILOVER: uplink unreachable for' "restart into the demotion"
+table_is "still demoted" "$demoted" "$standby"
+within 20 'uplink=down' "verdict after the restart"
+# The fallback state was inherited, not entered: no "now via" alert.
+sleep 3
+[ "$(alerts failover)" -eq 0 ] || fail "a restart into the demotion must not announce a failover, got $(alerts failover)"
+table_is "still demoted after a few rounds" "$demoted" "$standby"
+isp up
+within 30 'RESTORE: uplink reachable again for' "ISP back after the restart"
+table_becomes "ISP back after the restart" "$pinned" "$standby"
+hook_within 20 '^restore\|' "restore alert after the restart"
+alive
+stop
+
+echo "wifi-failover-state-machine: 12 scenarios passed"
