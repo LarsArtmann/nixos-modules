@@ -134,6 +134,7 @@ reset() {
 	export WFSM_ROUTES WFSM_PROBES WFSM_ALERTS WFSM_SYSFS
 	mkdir -p "$WFSM_PROBES/eth0" "$WFSM_PROBES/wlan0" "$WFSM_SYSFS/class/net/eth0/statistics" "$WFSM_SYSFS/class/net/wlan0/statistics"
 	cable up
+	printf '1\n' >"$WFSM_SYSFS/class/net/wlan0/carrier"
 	bytes wlan0 0 0
 	isp up
 	hotspot up
