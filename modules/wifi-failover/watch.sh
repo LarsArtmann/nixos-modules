@@ -66,8 +66,8 @@ DEMOTE_METRIC="${DEMOTE_METRIC:-10000}"
 USAGE_ALERT_BYTES="${USAGE_ALERT_BYTES:-}"
 ALERT_COMMAND="${ALERT_COMMAND:-}"
 # A hook that hangs (a user bus that never answers) must never stall route
-# maintenance.
-ALERT_TIMEOUT=10
+# maintenance. Seconds, overridable for the state-machine harness.
+ALERT_TIMEOUT="${ALERT_TIMEOUT:-10}"
 # The HOLD verdict repeats at most this often in the journal, and this often
 # on the desktop, while nothing can be done.
 HOLD_LOG_EVERY=300
@@ -376,8 +376,8 @@ usage_tick() {
 				log "FALLBACK USAGE: total ${used} bytes through ${FALLBACK_IF} over $(( EPOCHSECONDS - usage_since ))s on fallback"
 				alert restore "Internet back on ${ENO1_IF}" "${FALLBACK_IF} carried $(human_bytes "$used") over $(human_seconds $(( EPOCHSECONDS - usage_since )))."
 			else
-				log "FALLBACK USAGE: ${used} bytes through ${FALLBACK_IF} over $(( EPOCHSECONDS - usage_since ))s; fallback route gone, no default route left"
-				alert fallback-lost "Fallback ${FALLBACK_IF} is gone" "No default route left. ${FALLBACK_IF} carried $(human_bytes "$used") over $(human_seconds $(( EPOCHSECONDS - usage_since )))."
+				log "FALLBACK USAGE: ${used} bytes through ${FALLBACK_IF} over $(( EPOCHSECONDS - usage_since ))s; fallback route gone, no usable default route left"
+				alert fallback-lost "Fallback ${FALLBACK_IF} is gone" "No usable default route left. ${FALLBACK_IF} carried $(human_bytes "$used") over $(human_seconds $(( EPOCHSECONDS - usage_since )))."
 			fi
 			fallback_active=0
 		fi
