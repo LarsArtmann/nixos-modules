@@ -279,7 +279,11 @@ in {
     ];
 
     systemd.services.wifi-failover = {
-      description = "WiFi standby failover — ${cfg.ethernetInterface} default-route guard (${if cfg.reachabilityCheck.enable then "carrier + uplink reachability" else "carrier"})";
+      description = "WiFi standby failover — ${cfg.ethernetInterface} default-route guard (${
+        if cfg.reachabilityCheck.enable
+        then "carrier + uplink reachability"
+        else "carrier"
+      })";
       wantedBy = ["multi-user.target"];
       after = [
         primaryDevice

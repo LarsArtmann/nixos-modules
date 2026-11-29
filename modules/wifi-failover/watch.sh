@@ -303,27 +303,27 @@ reachability_round() {
 	fi
 	ok_since=0
 	if [ "$probe" = "down" ]; then
-	# Still dead. A deploy or a networkd reconfigure re-installs the
-	# metric-0 default behind our back: evict it again at once.
-	if has_pinned_default; then
-		del_primary_defaults "FAILOVER: pinned default route re-appeared while the uplink is unreachable; removing it again" keep-demoted
-		log "active default route now: $(active_default)"
-	fi
-	ensure_demoted_default
-	return 0
+		# Still dead. A deploy or a networkd reconfigure re-installs the
+		# metric-0 default behind our back: evict it again at once.
+		if has_pinned_default; then
+			del_primary_defaults "FAILOVER: pinned default route re-appeared while the uplink is unreachable; removing it again" keep-demoted
+			log "active default route now: $(active_default)"
+		fi
+		ensure_demoted_default
+		return 0
 	fi
 	[ "$fail_since" -gt 0 ] || fail_since=$EPOCHSECONDS
 	local silent_for=$(( EPOCHSECONDS - fail_since ))
 	[ "$silent_for" -ge "$PROBE_FAILOVER_AFTER" ] || return 0
 	if fallback_usable; then
-	fallback_reason="uplink unreachable through ${ENO1_IF} for ${silent_for}s (cable still connected)"
-	del_primary_defaults "FAILOVER: uplink unreachable for ${silent_for}s (carrier up); demoting pinned default route" keep-demoted
-	ensure_demoted_default
-	probe="down"
-	hold_since=0
-	hold_logged=0
-	log "active default route now: $(active_default)"
-	return 0
+		fallback_reason="uplink unreachable through ${ENO1_IF} for ${silent_for}s (cable still connected)"
+		del_primary_defaults "FAILOVER: uplink unreachable for ${silent_for}s (carrier up); demoting pinned default route" keep-demoted
+		ensure_demoted_default
+		probe="down"
+		hold_since=0
+		hold_logged=0
+		log "active default route now: $(active_default)"
+		return 0
 	fi
 	# Nothing to gain: the fallback cannot carry traffic either. Keep the
 	# primary route, say so at most every HOLD_LOG_EVERY seconds, and start a
@@ -331,17 +331,17 @@ reachability_round() {
 	local now=$EPOCHSECONDS
 	local why="no default route" hint="Connecting the ${FALLBACK_IF} hotspot switches traffic to it."
 	if has_fallback_default; then
-	why="no answer to the probe"
-	hint="The ${FALLBACK_IF} route is up but it does not reach the internet either."
+		why="no answer to the probe"
+		hint="The ${FALLBACK_IF} route is up but it does not reach the internet either."
 	fi
 	[ "$hold_since" -gt 0 ] || hold_since=$now
 	if [ "$hold_logged" -eq 0 ] || [ $(( now - hold_logged )) -ge "$HOLD_LOG_EVERY" ]; then
-	hold_logged=$now
-	log "HOLD: uplink unreachable through ${ENO1_IF} for ${silent_for}s but fallback ${FALLBACK_IF} is not usable (${why}); keeping the primary route"
+		hold_logged=$now
+		log "HOLD: uplink unreachable through ${ENO1_IF} for ${silent_for}s but fallback ${FALLBACK_IF} is not usable (${why}); keeping the primary route"
 	fi
 	if [ "$hold_alerted" -eq 0 ] || [ $(( now - hold_alerted )) -ge "$HOLD_ALERT_EVERY" ]; then
-	hold_alerted=$now
-	alert outage "No internet: ${ENO1_IF} uplink unreachable" "${ENO1_IF} has not reached the internet for $(human_seconds $(( now - hold_since ))) and the fallback ${FALLBACK_IF} cannot take over (${why}). Nothing is rerouted; internet returns when the ISP recovers. ${hint}"
+		hold_alerted=$now
+		alert outage "No internet: ${ENO1_IF} uplink unreachable" "${ENO1_IF} has not reached the internet for $(human_seconds $(( now - hold_since ))) and the fallback ${FALLBACK_IF} cannot take over (${why}). Nothing is rerouted; internet returns when the ISP recovers. ${hint}"
 	fi
 	fail_since=0
 }

@@ -39,9 +39,7 @@
 #   fallback route lost while active.
 #
 # Failure marker for tests/negative/: "wifi-failover-vm:".
-{
-  pkgs,
-}: let
+{pkgs}: let
   alertSink = pkgs.writeShellApplication {
     name = "wifi-failover-alert-sink";
     text = ''

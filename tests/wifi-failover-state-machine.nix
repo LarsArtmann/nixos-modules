@@ -39,17 +39,17 @@
   # The harness is only honest if every sysfs read went through the
   # redirection: a new absolute /sys/class/net read in watch.sh must fail
   # here, not read the build machine's interfaces.
-  watchForHarness =
-    assert lib.hasInfix "\${WFSM_SYSFS}/class/net/" sandboxedWatch;
-    assert !(lib.hasInfix "/sys/class/net/" sandboxedWatch);
-    sandboxedWatch;
+  watchForHarness = assert lib.hasInfix "\${WFSM_SYSFS}/class/net/" sandboxedWatch;
+  assert !(lib.hasInfix "/sys/class/net/" sandboxedWatch); sandboxedWatch;
   driver = pkgs.writeShellApplication {
     name = "wifi-failover-state-machine";
-    runtimeInputs = tools ++ [
-      mockIp
-      mockPing
-      alertSink
-    ];
+    runtimeInputs =
+      tools
+      ++ [
+        mockIp
+        mockPing
+        alertSink
+      ];
     text = builtins.readFile (harness + "/run.sh");
   };
 in

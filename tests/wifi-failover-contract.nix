@@ -57,8 +57,7 @@
 
   # One helper, two fixture hosts: the carrier-only defaults, and the
   # reachability trigger enabled with usage alerts and an alert hook.
-  evalWith =
-    settings:
+  evalWith = settings:
     lib.nixosSystem {
       system = "x86_64-linux";
       modules = [
@@ -76,14 +75,12 @@
   # forced system.build.toplevel.drvPath into the contract string and
   # derivation env; a .drv-path string context cannot be realized on a fresh
   # store — the CI first-run failure, run 43336330142.)
-  failedAssertions =
-    eval: map (a: a.message) (lib.filter (a: !a.assertion) eval.config.assertions);
+  failedAssertions = eval: map (a: a.message) (lib.filter (a: !a.assertion) eval.config.assertions);
   serviceOf = eval: eval.config.systemd.services.wifi-failover;
   envOf = eval: (serviceOf eval).serviceConfig.Environment;
   # The capability set renders as a list (or a space-separated string before
   # normalization); flatten either into one searchable line.
-  capsOf =
-    eval:
+  capsOf = eval:
     lib.concatStringsSep " " (
       map toString (lib.toList (serviceOf eval).serviceConfig.CapabilityBoundingSet)
     );
@@ -92,16 +89,14 @@
   # allHold throws naming every clause that failed, so a negative-harness
   # marker is exactly the clause a mutation broke (and nobody counts parens).
   clause = name: ok: {inherit name ok;};
-  allHold =
-    label: clauses:
-    let
-      failed = map (c: c.name) (lib.filter (c: !c.ok) clauses);
-    in
-      if failed == []
-      then true
-      else
-        throw
-        "wifi-failover contract (${label}) failed:
+  allHold = label: clauses: let
+    failed = map (c: c.name) (lib.filter (c: !c.ok) clauses);
+  in
+    if failed == []
+    then true
+    else
+      throw
+      "wifi-failover contract (${label}) failed:
   ${lib.concatStringsSep "\n  " failed}";
 
   eval = evalWith {gateway = "192.168.9.1";};
@@ -125,20 +120,19 @@
     (clause "carrier-only mode must leave reverse-path filtering alone" (!(eval.config.boot.kernelSysctl ? "net.ipv4.conf.eno1.rp_filter")))
   ];
 
-  evalProbe =
-    evalWith {
-      gateway = "192.168.9.1";
-      reachabilityCheck = {
-        enable = true;
-        intervalSeconds = probeInterval;
-        failoverAfterSeconds = probeFailoverAfter;
-        failbackAfterSeconds = probeFailbackAfter;
-        demoteMetric = probeDemoteMetric;
-      };
-      fallbackUsageAlertBytes = usageAlertBytes;
-      # The option is the EXECUTABLE path, not the package root.
-      alertCommand = "${alertSink}/bin/wifi-failover-alert-sink";
+  evalProbe = evalWith {
+    gateway = "192.168.9.1";
+    reachabilityCheck = {
+      enable = true;
+      intervalSeconds = probeInterval;
+      failoverAfterSeconds = probeFailoverAfter;
+      failbackAfterSeconds = probeFailbackAfter;
+      demoteMetric = probeDemoteMetric;
     };
+    fallbackUsageAlertBytes = usageAlertBytes;
+    # The option is the EXECUTABLE path, not the package root.
+    alertCommand = "${alertSink}/bin/wifi-failover-alert-sink";
+  };
   envProbe = envOf evalProbe;
   sysctlProbe = evalProbe.config.boot.kernelSysctl;
 
