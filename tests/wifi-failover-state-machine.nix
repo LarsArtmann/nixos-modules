@@ -33,14 +33,15 @@
   mockIp = mock "ip" "mock-ip.sh";
   mockPing = mock "ping" "mock-ping.sh";
   alertSink = mock "wifi-failover-alert-sink" "alert-sink.sh";
-  sandboxedWatch = pkgs.writeText "wifi-failover-watch.sh" (
-    builtins.replaceStrings ["/sys/class/net/"] ["\${WFSM_SYSFS}/class/net/"] (builtins.readFile (module + "/watch.sh"))
-  );
   # The harness is only honest if every sysfs read went through the
   # redirection: a new absolute /sys/class/net read in watch.sh must fail
   # here, not read the build machine's interfaces.
-  watchForHarness = assert lib.hasInfix "\${WFSM_SYSFS}/class/net/" sandboxedWatch;
-  assert !(lib.hasInfix "/sys/class/net/" sandboxedWatch); sandboxedWatch;
+  redirectedText = builtins.replaceStrings ["/sys/class/net/"] ["\${WFSM_SYSFS}/class/net/"] (builtins.readFile (module + "/watch.sh"));
+  redirectedAll =
+    assert lib.hasInfix "\${WFSM_SYSFS}/class/net/" redirectedText;
+    assert !(lib.hasInfix "/sys/class/net/" redirectedText);
+    redirectedText;
+  sandboxedWatch = pkgs.writeText "wifi-failover-watch.sh" redirectedAll;
   driver = pkgs.writeShellApplication {
     name = "wifi-failover-state-machine";
     runtimeInputs =
@@ -54,7 +55,7 @@
   };
 in
   pkgs.runCommand "wifi-failover-state-machine" {
-    WFSM_WATCH = watchForHarness;
+    WFSM_WATCH = sandboxedWatch;
     WFSM_ALERT_COMMAND = "${alertSink}/bin/wifi-failover-alert-sink";
   } ''
     ${driver}/bin/wifi-failover-state-machine
