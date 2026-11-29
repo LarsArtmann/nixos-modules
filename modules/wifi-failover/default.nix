@@ -15,6 +15,18 @@
 # <gateway> dev <primary>` (metric 0 beats the fallback's metric 100 again).
 # The fallback route is NEVER touched — it stays up as hot standby.
 #
+# SECOND TRIGGER (opt-in, reachabilityCheck): an ISP outage leaves the cable
+# link up, so carrier never fires and the pinned route keeps blackholing the
+# box. With the check enabled the daemon also pings a set of targets out of
+# the PRIMARY interface every intervalSeconds. When none of them answers for
+# failoverAfterSeconds AND the fallback path answers in the same round, the
+# pinned default is DEMOTED (same gateway, demoteMetric) instead of deleted:
+# ordinary traffic takes the fallback, device-bound probes keep testing the
+# primary, and the route is promoted back after failbackAfterSeconds of
+# consecutive answers. Strict standby, never ECMP (the fallback is a metered
+# hotspot). Fallback traffic is measured, never capped: fallbackUsageAlertBytes
+# and alertCommand carry the figures to the consumer.
+#
 # Fleet integrations (service registry entries, monitoring wiring) are
 # consumer-side: import this module and layer them at the delegation site.
 {
@@ -51,6 +63,7 @@
       pkgs.iproute2
       pkgs.gnugrep
       pkgs.coreutils
+      pkgs.iputils
     ];
     text = builtins.readFile ./watch.sh;
   };
@@ -97,6 +110,84 @@ in {
         filtered down to the globally allowed ports.
       '';
     };
+
+    reachabilityCheck = {
+      enable = mkEnableOption "the uplink reachability trigger (fail over on a dead ISP while the cable stays linked)";
+
+      targets = mkOption {
+        type = types.nonEmptyListOf types.str;
+        default = ["1.1.1.1" "9.9.9.9"];
+        description = ''
+          IPv4 anycast addresses pinged through the primary interface. The
+          uplink counts as reachable when ANY of them answers, so two
+          independent operators make a single-target outage invisible.
+        '';
+      };
+
+      intervalSeconds = mkOption {
+        type = types.ints.positive;
+        default = 5;
+        description = "Seconds between reachability rounds while the carrier is up.";
+      };
+
+      failoverAfterSeconds = mkOption {
+        type = types.ints.positive;
+        default = 30;
+        description = ''
+          Seconds of continuous silence from every target before the primary
+          route is demoted. Must cover at least two rounds (asserted): the
+          retired dual-wan probe failed over on 2x 2s blips.
+        '';
+      };
+
+      failbackAfterSeconds = mkOption {
+        type = types.ints.positive;
+        default = 120;
+        description = "Seconds of continuous answers from the primary before its route is promoted back.";
+      };
+
+      probeTimeoutSeconds = mkOption {
+        type = types.ints.positive;
+        default = 2;
+        description = "Seconds each ping waits for its reply before the target counts as silent.";
+      };
+
+      demoteMetric = mkOption {
+        type = types.ints.positive;
+        default = 10000;
+        description = ''
+          Metric of the demoted copy of the primary default route. It must
+          lose against the fallback route (NetworkManager gives WiFi 100) and
+          win against nothing else; asserted to be at least 1000.
+        '';
+      };
+    };
+
+    fallbackUsageAlertBytes = mkOption {
+      type = types.nullOr types.ints.positive;
+      default = null;
+      description = ''
+        Re-emit a FALLBACK USAGE journal marker and a usage alert each time
+        the fallback has carried this many more bytes. Measurement only, no
+        cap is ever enforced. null disables the periodic alerts (the
+        per-episode total is still logged).
+      '';
+    };
+
+    alertCommand = mkOption {
+      type = types.nullOr types.path;
+      default = null;
+      description = ''
+        Executable run as `<alertCommand> <event> <summary> <body>` on
+        fallback-traffic events: failover (the fallback became the active
+        default), usage (see fallbackUsageAlertBytes), restore (the primary
+        route is back) and fallback-lost (no default route left). Best-effort:
+        a failing command is logged and never stops the daemon. Reaching a
+        desktop session from this root system unit needs the machined user
+        bus proxy, which is the consumer's concern (fleet integrations are
+        consumer-side).
+      '';
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -119,6 +210,39 @@ in {
           standby (active-passive). Enable exactly one.
         '';
       }
+      {
+        assertion =
+          !cfg.reachabilityCheck.enable
+          || cfg.reachabilityCheck.failoverAfterSeconds >= 2 * cfg.reachabilityCheck.intervalSeconds;
+        message = ''
+          services.wifi-failover.reachabilityCheck: failoverAfterSeconds
+          (${toString cfg.reachabilityCheck.failoverAfterSeconds}) must cover at least two
+          probe rounds (2 x intervalSeconds =
+          ${toString (2 * cfg.reachabilityCheck.intervalSeconds)}). One missed
+          round must never fail over: the dual-wan probe failed over on 2x 2s
+          blips and was disabled for it.
+        '';
+      }
+      {
+        assertion =
+          !cfg.reachabilityCheck.enable
+          || cfg.reachabilityCheck.failbackAfterSeconds >= cfg.reachabilityCheck.intervalSeconds;
+        message = ''
+          services.wifi-failover.reachabilityCheck: failbackAfterSeconds
+          (${toString cfg.reachabilityCheck.failbackAfterSeconds}) must be at least one probe
+          round (intervalSeconds =
+          ${toString cfg.reachabilityCheck.intervalSeconds}).
+        '';
+      }
+      {
+        assertion = !cfg.reachabilityCheck.enable || cfg.reachabilityCheck.demoteMetric >= 1000;
+        message = ''
+          services.wifi-failover.reachabilityCheck: demoteMetric
+          (${toString cfg.reachabilityCheck.demoteMetric}) must be at least 1000 so the demoted
+          primary route loses against the fallback route (NetworkManager gives
+          WiFi metric 100).
+        '';
+      }
     ];
 
     networking.firewall.trustedInterfaces = lib.optionals cfg.trustFallbackInterface [
@@ -126,7 +250,7 @@ in {
     ];
 
     systemd.services.wifi-failover = {
-      description = "WiFi standby failover — carrier-based ${cfg.ethernetInterface} default-route guard";
+      description = "WiFi standby failover — ${cfg.ethernetInterface} default-route guard (${if cfg.reachabilityCheck.enable then "carrier + uplink reachability" else "carrier"})";
       wantedBy = ["multi-user.target"];
       after = [
         primaryDevice
@@ -151,12 +275,38 @@ in {
               else resolvedGateway
             }"
             "POLL_INTERVAL=${toString cfg.pollIntervalSeconds}"
+            "PROBE_ENABLED=${
+              if cfg.reachabilityCheck.enable
+              then "1"
+              else "0"
+            }"
+            "PROBE_TARGETS=${lib.concatStringsSep "," cfg.reachabilityCheck.targets}"
+            "PROBE_INTERVAL=${toString cfg.reachabilityCheck.intervalSeconds}"
+            "PROBE_FAILOVER_AFTER=${toString cfg.reachabilityCheck.failoverAfterSeconds}"
+            "PROBE_FAILBACK_AFTER=${toString cfg.reachabilityCheck.failbackAfterSeconds}"
+            "PROBE_TIMEOUT=${toString cfg.reachabilityCheck.probeTimeoutSeconds}"
+            "DEMOTE_METRIC=${toString cfg.reachabilityCheck.demoteMetric}"
+            "USAGE_ALERT_BYTES=${
+              if cfg.fallbackUsageAlertBytes == null
+              then ""
+              else toString cfg.fallbackUsageAlertBytes
+            }"
+            "ALERT_COMMAND=${
+              if cfg.alertCommand == null
+              then ""
+              else toString cfg.alertCommand
+            }"
           ];
           ExecStart = lib.getExe wifiFailoverScript;
         }
         (harden {
           ProtectHome = false;
-          CapabilityBoundingSet = "CAP_NET_ADMIN";
+          # CAP_NET_RAW opens the reachability probe's raw ICMP socket
+          # (`ping -I <iface>` binds it to the device).
+          CapabilityBoundingSet =
+            if cfg.reachabilityCheck.enable
+            then "CAP_NET_ADMIN CAP_NET_RAW"
+            else "CAP_NET_ADMIN";
           NoNewPrivileges = false;
           MemoryMax = "64M";
         })
