@@ -143,6 +143,10 @@ in {
     def first_default():
         return machine.succeed("ip -4 route show default | head -n 1").strip()
 
+    # `ip route show` lines can end with a space (iproute2), so every exact
+    # whole-line match runs over normalized lines.
+    ROUTES = "ip -4 route show default | sed -E -e 's/[[:space:]]+$//' -e 's/[[:space:]]+/ /g'"
+
     def alerts():
         return machine.succeed("cat /run/wifi-failover-alerts.log")
 
@@ -158,7 +162,7 @@ in {
     def wait_demoted(before, what):
         wait_new(DEMOTE, before, what)
         wait_cmd(
-            f"ip -4 route show default | head -n 1 | grep -qF '{STANDBY}' && ip -4 route show default | grep -qxF '{DEMOTED}'",
+            f"{ROUTES} | head -n 1 | grep -qxF '{STANDBY}' && {ROUTES} | grep -qxF '{DEMOTED}'",
             f"{what}: the demoted primary must lose against the fallback (first default: " + first_default() + ")",
         )
 
@@ -221,7 +225,7 @@ in {
 
     machine.succeed("ip -n isp link set ethpeer up")
     wait_new(r"RESTORE: carrier back on ethfail", 0, "cable back")
-    wait_cmd(f"ip -4 route show default | head -n 1 | grep -qF '{PINNED}'", "cable back: the primary must be the best default again")
+    wait_cmd(f"{ROUTES} | grep -qxF '{PINNED}'", "cable back: the primary must be the best default again and match exactly once normalized")
 
     # --- Leg 4: ISP dead, cable in: demote, the fallback carries traffic ---
     with machine.nested("ISP dead with the cable in"):
@@ -243,7 +247,7 @@ in {
         # --- Leg 6: a deploy re-installs the pinned route mid-outage ---
         machine.succeed(f"ip route add {PINNED}")
         wait_new(r"FAILOVER: pinned default route re-appeared while the uplink is unreachable", 0, "pinned route re-installed")
-        wait_cmd(f"! ip -4 route show default | grep -qxF '{PINNED}'", "the re-installed pinned route must be evicted")
+        wait_cmd(f"! {ROUTES} | grep -qxF '{PINNED}'", "the re-installed pinned route must be evicted")
         assert first_default() == STANDBY, f"wifi-failover-vm: after the eviction the standby must serve again, got: {first_default()}"
 
         # --- Leg 7: ISP back: promoted after the failback window ---
@@ -306,7 +310,7 @@ in {
         wait_new(r"ethfail carrier UP", carrier_ups, "restart")
         wait_demoted(demotes, "restart during an outage")
         assert seen(r"RESTORE: carrier back") == restore_back, "wifi-failover-vm: a daemon start during an outage must not re-pin the dead uplink"
-        wait_cmd(f"! ip -4 route show default | grep -qxF '{PINNED}'", "the re-installed pinned route must be evicted after the restart")
+        wait_cmd(f"! {ROUTES} | grep -qxF '{PINNED}'", "the re-installed pinned route must be evicted after the restart")
         promotes = seen(PROMOTE)
         isp_up()
         wait_promoted(promotes, "ISP back after the restart")
