@@ -69,7 +69,10 @@ and re-adds on carrier return).
   window after a start is two probe intervals (three silent rounds), because
   every deploy restarts the unit and a start must not black-hole the box for a
   whole window. One silent round never fails over. A cable flap during an
-  outage resumes demoted and never re-pins the dead uplink.
+  outage resumes demoted and never re-pins the dead uplink. So does a daemon
+  that starts into its own demotion (a crash or a restart while the uplink is
+  dead): the demoted copy is the previous verdict, nothing is re-pinned and
+  no failover is announced.
 - Both probes need LOOSE reverse-path filtering on their interface, so
   enabling the check sets `rp_filter = 2` on exactly the primary and the
   fallback interface. Strict mode drops every probe reply that arrives on the
@@ -84,7 +87,8 @@ and re-adds on carrier return).
   first answer through the primary ends it with `outage-over`.
 - Journal markers (pinned by tests): `FAILOVER: carrier lost`,
   `FAILOVER: uplink unreachable`, `FAILOVER: pinned default route
-  re-appeared`, `RESTORE: carrier back`, `RESTORE: uplink reachable`, `HOLD:`,
+  re-appeared`, `FAILOVER: demoted primary default route`,
+  `RESTORE: carrier back`, `RESTORE: uplink reachable`, `HOLD:`,
   `FALLBACK ACTIVE:`, `FALLBACK USAGE:`.
 - Alert events (`alertCommand`): `failover`, `usage`, `restore`,
   `fallback-lost`, `outage`, `outage-over`. A failing hook is logged and a
@@ -102,7 +106,7 @@ and re-adds on carrier return).
 ## Tests
 
 - `checks.*.wifi-failover-state-machine` (about a minute, every system): the
-  real `watch.sh` against mocked `ip` and `ping`; eleven scenarios assert every
+  real `watch.sh` against mocked `ip` and `ping`; twelve scenarios assert every
   decision, journal marker and alert event, including the ones a VM cannot
   time (a one-second blip, a hanging hook). Start here.
 - `checks.x86_64-linux.wifi-failover-vm` (minutes): the deployed binary in its

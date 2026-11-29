@@ -168,7 +168,7 @@ serviceConfig = lib.mkMerge [
    A third shape, `tests/wifi-failover-state-machine.nix` →
    `checks.*.wifi-failover-state-machine`, is the FUNCTIONAL variant for a
    daemon: the real `watch.sh` text runs against mocked `ip` and `ping`
-   (sysfs reads redirected to a directory) and eleven scenarios assert the
+   (sysfs reads redirected to a directory) and twelve scenarios assert the
    route table, the journal markers and the alert hook's log. Prove a daemon
    decision there first; reach for the VM only for what needs a kernel.
 2. **VM tests** (`tests/wifi-failover.nix` → `wifi-failover-vm`,
