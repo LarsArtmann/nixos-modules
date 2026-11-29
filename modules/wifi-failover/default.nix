@@ -215,7 +215,7 @@ in {
     # value, so a strict host stays strict on every other interface. systemd
     # applies the per-interface entry when the interface appears (its udev
     # rules run systemd-sysctl on every net device add).
-    boot.kernelSysctl = lib.mkIf cfg.reachabilityCheck.enable {
+    boot.kernel.sysctl = lib.mkIf cfg.reachabilityCheck.enable {
       "net.ipv4.conf.${cfg.ethernetInterface}.rp_filter" = 2;
       "net.ipv4.conf.${cfg.fallbackInterface}.rp_filter" = 2;
     };

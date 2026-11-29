@@ -253,7 +253,7 @@ group_wififailover() {
 	run_case wififailover rpf-strict wifi-failover-contract fail 'loose reverse-path filtering on the primary interface' \
 		'modules/wifi-failover/default.nix' 's|rp_filter" = 2;|rp_filter" = 1;|'
 	run_case wififailover rpf-in-carrier-only-mode wifi-failover-contract fail 'carrier-only mode must leave reverse-path filtering alone' \
-		'modules/wifi-failover/default.nix' 's|boot.kernelSysctl = lib.mkIf cfg.reachabilityCheck.enable {|boot.kernelSysctl = {|'
+		'modules/wifi-failover/default.nix' 's|boot.kernel.sysctl = lib.mkIf cfg.reachabilityCheck.enable {|boot.kernel.sysctl = {|'
 	# State-machine legs: the bug shapes the first rewrite of watch.sh
 	# actually carried (a bare `|| return` under set -e exits 1 and kills the
 	# loop on every "window not elapsed" path) and the behaviors that only

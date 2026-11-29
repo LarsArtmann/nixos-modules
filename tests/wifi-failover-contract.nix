@@ -117,7 +117,7 @@
     (clause "ExecStart must run the packaged watch daemon" (lib.hasSuffix "bin/wifi-failover-watch" (builtins.toString svc.serviceConfig.ExecStart)))
     (clause "without reachabilityCheck the probe must be disabled (carrier-only is the default stance)" (builtins.elem "PROBE_ENABLED=0" env))
     (clause "the raw-socket capability must be granted only when the reachability probe is enabled" (!(lib.hasInfix "CAP_NET_RAW" (capsOf eval))))
-    (clause "carrier-only mode must leave reverse-path filtering alone" (!(eval.config.boot.kernelSysctl ? "net.ipv4.conf.eno1.rp_filter")))
+    (clause "carrier-only mode must leave reverse-path filtering alone" (!(eval.config.boot.kernel.sysctl ? "net.ipv4.conf.eno1.rp_filter")))
   ];
 
   evalProbe = evalWith {
@@ -134,7 +134,7 @@
     alertCommand = "${alertSink}/bin/wifi-failover-alert-sink";
   };
   envProbe = envOf evalProbe;
-  sysctlProbe = evalProbe.config.boot.kernelSysctl;
+  sysctlProbe = evalProbe.config.boot.kernel.sysctl;
 
   reachabilityClauses = [
     (clause "reachabilityCheck.enable must turn the probe on in the daemon environment" (builtins.elem "PROBE_ENABLED=1" envProbe))

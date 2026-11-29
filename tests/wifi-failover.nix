@@ -58,7 +58,7 @@ in {
 
     # A host that filters strictly everywhere: the module must win on its
     # own two interfaces or neither probe ever sees a reply.
-    boot.kernelSysctl = {
+    boot.kernel.sysctl = {
       "net.ipv4.conf.all.rp_filter" = 1;
       "net.ipv4.conf.default.rp_filter" = 1;
     };
