@@ -271,12 +271,12 @@ group_wififailover() {
 	# The 2026-11-29 pre-fix shape: a daemon start into its own demotion
 	# re-pinned the dead route for the short first window and announced a
 	# failover that was no transition.
-	run_case wififailover sm-restart-repins wifi-failover-state-machine fail 'restart into the demotion: the journal must not match' \
+	run_case wififailover sm-restart-repins wifi-failover-state-machine fail 'restart into the demotion: the journal never matched' \
 		'modules/wifi-failover/watch.sh' 's|elif \[ "$PROBE_ENABLED" = "1" \] && \[ "$first_up" = "1" \] && ! has_pinned_default && has_demoted_default; then|elif false; then|'
 	run_case wififailover sm-restart-announces wifi-failover-state-machine fail 'a restart into the demotion must not announce a failover' \
 		'modules/wifi-failover/watch.sh' 's|^\t\t\tfallback_inherited=0$|\t\t\ttrue|'
 	# VM legs (real kernel, hardened unit, strict rp_filter host).
-	run_case wififailover vm-rpf-strict wifi-failover-vm fail 'ISP dead: the daemon journal never showed' \
+	run_case wififailover vm-rpf-strict wifi-failover-vm fail 'the module must set loose reverse-path filtering on both of its interfaces' \
 		'modules/wifi-failover/default.nix' 's|rp_filter" = 2;|rp_filter" = 1;|'
 	run_case wififailover vm-raw-cap-stripped wifi-failover-vm fail 'cable in: the daemon journal never showed' \
 		'modules/wifi-failover/default.nix' 's|then "CAP_NET_ADMIN CAP_NET_RAW"|then "CAP_NET_ADMIN"|'
