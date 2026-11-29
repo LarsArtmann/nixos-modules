@@ -110,7 +110,8 @@ and re-adds on carrier return).
   decision, journal marker and alert event, including the ones a VM cannot
   time (a one-second blip, a hanging hook). Start here.
 - `checks.x86_64-linux.wifi-failover-vm` (minutes): the deployed binary in its
-  hardened unit against a real kernel, under a strict-`rp_filter` host: real
-  demotion, real traffic through the fallback, the raw-socket capability.
+  hardened unit against a real kernel, under a strict-`rp_filter` host that
+  also refuses unprivileged ICMP echo sockets: real demotion, real traffic
+  through the fallback, the raw-socket capability (13 legs).
 - `tests/negative/` group `wififailover`: every pin above with the mutation
   that must break it.
