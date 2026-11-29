@@ -381,11 +381,11 @@ usage_tick() {
 			fi
 			fallback_active=0
 		fi
-		return
+		return 0
 	fi
 	now_bytes="$(iface_bytes "$FALLBACK_IF")"
 	if [ "$fallback_active" != "1" ]; then
-		[ -n "$now_bytes" ] || return
+		[ -n "$now_bytes" ] || return 0
 		fallback_active=1
 		usage_base="$now_bytes"
 		usage_last="$now_bytes"
@@ -397,9 +397,9 @@ usage_tick() {
 		fi
 		log "FALLBACK ACTIVE: default route now ${FALLBACK_IF} (${fallback_reason})"
 		alert failover "Internet now via ${FALLBACK_IF}" "${fallback_reason}. ${note}."
-		return
+		return 0
 	fi
-	[ -n "$now_bytes" ] || return
+	[ -n "$now_bytes" ] || return 0
 	if [ "$now_bytes" -lt "$usage_last" ]; then
 		# Counter reset (interface re-enumerated): restart the episode at zero.
 		usage_base=0
@@ -434,6 +434,10 @@ next_probe=0
 probe="unknown"
 fail_since=0
 ok_since=0
+# HOLD bookkeeping: hold_since is when the current outage verdict first
+# fired (0 = none held), hold_logged and hold_alerted throttle its journal
+# line and its desktop alert.
+hold_since=0
 hold_logged=0
 hold_alerted=0
 # Fallback usage episode.
@@ -460,6 +464,7 @@ while true; do
 				probe="unknown"
 			fi
 			ok_since=0
+			hold_since=0
 			hold_logged=0
 			fail_since=0
 			if [ "$PROBE_ENABLED" = "1" ] && [ "$first_up" = "1" ]; then
@@ -482,6 +487,7 @@ while true; do
 				log "active default route now: $(active_default)"
 			fi
 			ok_since=0
+			hold_since=0
 			hold_logged=0
 			fail_since=0
 		fi
