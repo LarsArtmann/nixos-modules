@@ -37,10 +37,8 @@
   # redirection: a new absolute /sys/class/net read in watch.sh must fail
   # here, not read the build machine's interfaces.
   redirectedText = builtins.replaceStrings ["/sys/class/net/"] ["\${WFSM_SYSFS}/class/net/"] (builtins.readFile (module + "/watch.sh"));
-  redirectedAll =
-    assert lib.hasInfix "\${WFSM_SYSFS}/class/net/" redirectedText;
-    assert !(lib.hasInfix "/sys/class/net/" redirectedText);
-    redirectedText;
+  redirectedAll = assert lib.hasInfix "\${WFSM_SYSFS}/class/net/" redirectedText;
+  assert !(lib.hasInfix "/sys/class/net/" redirectedText); redirectedText;
   sandboxedWatch = pkgs.writeText "wifi-failover-watch.sh" redirectedAll;
   driver = pkgs.writeShellApplication {
     name = "wifi-failover-state-machine";
