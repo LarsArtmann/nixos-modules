@@ -108,7 +108,7 @@
                 # Default stance: carrier-only, no raw socket, no hook.
                 (lib.throwIfNot (builtins.elem "PROBE_ENABLED=0" env)
                   "wifi-failover contract: without reachabilityCheck the probe must be disabled (carrier-only is the default stance)"
-                  (lib.throwIfNot !(lib.hasInfix "CAP_NET_RAW" (capsOf eval))
+                  (lib.throwIfNot (!(lib.hasInfix "CAP_NET_RAW" (capsOf eval)))
                     "wifi-failover contract: the raw-socket capability must be granted only when the reachability probe is enabled"
                     (builtins.toJSON {
                       environment = env;

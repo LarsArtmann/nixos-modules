@@ -224,7 +224,8 @@ group_hotdirmigrate() {
 		'modules/hot-dir-migrate/default.nix' 's|^          pkgs.util-linux$|          # util-linux stripped|'
 }
 
-# ── wififailover: the gateway-resolution + dual-wan conflict classes ──
+# ── wififailover: the gateway-resolution + dual-wan conflict classes, plus
+# the two reachability guards ──
 # The mutations build the VIOLATING CONFIG in the contract fixture (the
 # module's assertions must throw); the check itself is wifi-failover-contract.
 group_wififailover() {
@@ -234,6 +235,12 @@ group_wififailover() {
 		'tests/wifi-failover-contract.nix' 's|gateway = "192.168.9.1";|gateway = null;|'
 	run_case wififailover dual-wan-conflict wifi-failover-contract fail 'conflicts with services.dual-wan' \
 		'tests/wifi-failover-contract.nix' 's|dualWanEnabled = false;|dualWanEnabled = true;|'
+	# A failover window shorter than two probe rounds is the 2x 2s-blip class
+	# that got the dual-wan probe disabled; the module must refuse it.
+	run_case wififailover failover-window-too-short wifi-failover-contract fail 'must cover at least two' \
+		'tests/wifi-failover-contract.nix' 's|probeFailoverAfter = 30;|probeFailoverAfter = 5;|'
+	run_case wififailover demote-metric-too-low wifi-failover-contract fail 'must be at least 1000' \
+		'tests/wifi-failover-contract.nix' 's|probeDemoteMetric = 10000;|probeDemoteMetric = 999;|'
 }
 
 # ── lib: the pure-eval contracts (tests/lib-eval.nix) must bite ──
