@@ -38,11 +38,14 @@ mutation-proven contract checks — extracted from (and consumed by)
 
 ## Modules
 
-- [`wifi-failover`](modules/wifi-failover/) — carrier-based standby failover
-  from a static-IP ethernet interface to a NetworkManager WiFi fallback. The
-  kernel keeps static metric-0 default routes on carrier loss; the daemon
-  evicts them and restores the primary route when the cable returns.
-  VM-tested (5 scenarios).
+- [`wifi-failover`](modules/wifi-failover/) — standby failover from a
+  static-IP ethernet interface to a NetworkManager WiFi fallback, on two
+  triggers: cable carrier (the kernel keeps static metric-0 default routes on
+  carrier loss; the daemon evicts them and restores the primary route when
+  the cable returns) and, opt-in, uplink reachability (a dead ISP with the
+  cable still linked: the pinned route is demoted and promoted back). Fallback
+  traffic is metered and reported through an alert hook. VM-tested (12 legs)
+  plus an 11-scenario mocked state-machine check.
 - [`boot-mirror`](modules/boot-mirror/) — verified byte-mirror of a
   systemd-boot primary ESP on a 2nd boot disk: reverse-propagates loader-owned
   boot-counting state before the forward rsync, fails loudly on any drift,

@@ -21,6 +21,7 @@ nix fmt                       # treefmt + alejandra (Nix files only)
 nix flake check               # formatting + module-path assert + all checks
 nix build .#checks.x86_64-linux.boot-mirror-contract  # one check, no VM
 nix build .#checks.x86_64-linux.wifi-failover-vm      # the VM test alone
+nix build .#checks.x86_64-linux.wifi-failover-state-machine  # watch.sh decisions, mocked ip/ping (a minute)
 bash tests/negative/run.sh    # mutation tests — NOT part of flake check
                                # (failing groups print full transcripts from
                                #  ~/.cache/negative-collection/groups/)
@@ -164,6 +165,12 @@ serviceConfig = lib.mkMerge [
    mutation can require that exact marker (the `modloc` group), and a leg
    whose precondition depends on the sandbox (an unreadable directory) probes
    it and reports VACUOUS instead of passing silently.
+   A third shape, `tests/wifi-failover-state-machine.nix` →
+   `checks.*.wifi-failover-state-machine`, is the FUNCTIONAL variant for a
+   daemon: the real `watch.sh` text runs against mocked `ip` and `ping`
+   (sysfs reads redirected to a directory) and eleven scenarios assert the
+   route table, the journal markers and the alert hook's log. Prove a daemon
+   decision there first; reach for the VM only for what needs a kernel.
 2. **VM tests** (`tests/wifi-failover.nix` → `wifi-failover-vm`,
    `tests/boot-mirror-vm.nix` → `boot-mirror-vm`, `tests/hot-tier-journal.nix`
    - `tests/hot-tier-caddy.nix` → hot-tier VMs, `tests/hot-dir-migrate.nix` →
@@ -178,9 +185,15 @@ serviceConfig = lib.mkMerge [
    count). Green controls prove the harness bites. Run after touching module
    assertions; not wired into `nix flake check`.
 
-Cross-file contracts: the wifi-failover VM test asserts on journal markers
-(`FAILOVER: carrier lost`, `RESTORE: carrier back`) and the `DEBUG_POLL=1`
-environment override — renaming log lines in `watch.sh` breaks the test.
+Cross-file contracts: the wifi-failover VM test and state-machine check
+assert on journal markers (`FAILOVER: carrier lost`,
+`FAILOVER: uplink unreachable`, `RESTORE: carrier back`,
+`RESTORE: uplink reachable`, `HOLD:`, `FALLBACK ACTIVE:`,
+`FALLBACK USAGE:`) and the `DEBUG_POLL=1` environment override — renaming log
+lines in `watch.sh` breaks both. In a VM script never match the journal with a
+`journalctl | grep -q` pipeline: the driver's shell runs under `pipefail` and
+`grep -q`'s early exit SIGPIPEs a journal that outgrows the pipe buffer;
+pull the journal and match in Python.
 
 ## Gotchas
 
@@ -208,7 +221,8 @@ environment override — renaming log lines in `watch.sh` breaks the test.
   the status with `|| <one-line warning>` instead of `|| true` so the user
   learns the result is partial.
 - `tests/*.nix` are functions with three signatures: VM tests take `{pkgs}`
-  (wifi-failover ignores it as `_`); eval-contract tests take `{lib, pkgs, module}`
+  (wifi-failover uses it for its alert sink and `ping`); eval-contract tests
+  and the state-machine check take `{lib, pkgs, module}`
   (boot-mirror, hot-tier, hot-dir-migrate, wifi-failover); the lib contract test takes `{lib, pkgs, collectionLib}`
   (lib-eval). All wired in flake.nix (tests-wiring enforces both
   directions).
