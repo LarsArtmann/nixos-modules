@@ -24,11 +24,24 @@ set -euo pipefail
 #     demoteMetric) instead of deleted: ordinary traffic prefers the fallback,
 #     while device-bound probes keep testing the primary and promote it back
 #     after failbackAfterSeconds of consecutive answers.
+#   - ONE evidence rule everywhere. A daemon that starts during an outage (a
+#     deploy restarts this unit) gets a SHORT first window, two probe intervals
+#     instead of failoverAfterSeconds, so the box is not blackholed for a whole
+#     window; it is never zero, because the first packet after a link comes up
+#     can be lost to neighbour resolution and one silent round must never fail
+#     over. A cable flap during an outage resumes demoted: the primary route is
+#     not re-pinned for the rest of the window.
+#   - Both probes need LOOSE reverse-path filtering on their interface (the
+#     module sets it): strict rp_filter drops every reply that arrives on the
+#     interface that does not hold the best default route, which is exactly
+#     the fallback under test and the demoted primary.
 #   - STANDBY model, never ECMP: the fallback interface here is typically a
 #     phone hotspot (metered). No packet splitting, ever. Fallback traffic is
 #     never capped here, it is MEASURED: bytes through the fallback are logged
 #     per episode and at every fallbackUsageAlertBytes; alertCommand turns
 #     those events into whatever the consumer wants (a desktop notice, chat).
+#   - When neither path works (ISP dead, hotspot off) nothing is rerouted: the
+#     verdict is a HOLD journal line and an outage alert.
 #   - Idempotent and tolerant: missing interface / missing route / route already
 #     present are all no-ops. Only state TRANSITIONS are acted on and logged.
 
@@ -52,16 +65,24 @@ DEMOTE_METRIC="${DEMOTE_METRIC:-10000}"
 # Fallback traffic accounting (measurement only, never a cap).
 USAGE_ALERT_BYTES="${USAGE_ALERT_BYTES:-}"
 ALERT_COMMAND="${ALERT_COMMAND:-}"
-# The HOLD verdict repeats at most this often while nothing can be done.
+# A hook that hangs (a user bus that never answers) must never stall route
+# maintenance.
+ALERT_TIMEOUT=10
+# The HOLD verdict repeats at most this often in the journal, and this often
+# on the desktop, while nothing can be done.
 HOLD_LOG_EVERY=300
+HOLD_ALERT_EVERY=1800
 
 log() { echo "wifi-failover: $*"; }
 
 alert() {
-	# <event> <summary> <body>. Best-effort: a failing hook never stops the
-	# watch loop. Events: failover, usage, restore, fallback-lost.
+	# <event> <summary> <body>. Best-effort: a failing or hanging hook never
+	# stops the watch loop. Events: failover, usage, restore, fallback-lost,
+	# outage, outage-over.
 	[ -n "$ALERT_COMMAND" ] || return 0
-	"$ALERT_COMMAND" "$1" "$2" "$3" 2>/dev/null || log "WARN: alert command failed (event $1)"
+	if ! timeout "$ALERT_TIMEOUT" "$ALERT_COMMAND" "$1" "$2" "$3" >/dev/null 2>&1; then
+		log "WARN: alert command failed or timed out (event $1)"
+	fi
 }
 
 carrier() {
@@ -216,17 +237,19 @@ fallback_usable() {
 	has_fallback_default && probe_via "$FALLBACK_IF"
 }
 
-start_demoted() {
-	# Daemon start during an outage: do not re-pin a dead uplink for a whole
-	# failover window (every deploy restarts this unit).
-	del_primary_defaults "FAILOVER: uplink unreachable at startup; demoting pinned default route" keep-demoted
+resume_demoted() {
+	# The cable came back mid-outage: the uplink was unreachable before it
+	# went out, so the primary route returns DEMOTED and stays there until the
+	# failback window proves the uplink again. A network config that
+	# re-installs the pinned route on carrier gain is evicted at once.
+	del_primary_defaults "FAILOVER: carrier back on ${ENO1_IF} but the uplink was unreachable before the cable went out; keeping the primary route demoted" keep-demoted
 	ensure_demoted_default
-	fallback_reason="uplink unreachable through ${ENO1_IF} (daemon restarted during an outage)"
-	probe="down"
-	log "startup probe: uplink unreachable through ${ENO1_IF} and fallback ${FALLBACK_IF} answers; starting on the fallback"
+	log "active default route now: $(active_default)"
 }
 
 promote_primary() {
+	# The uplink answered for PROBE_FAILBACK_AFTER: drop the demoted copy and
+	# put the metric-0 default back.
 	local reachable_for=$(( EPOCHSECONDS - ok_since )) line
 	local -a demoted=()
 	mapfile -t demoted < <(demoted_v4_lines)
@@ -234,16 +257,39 @@ promote_primary() {
 		[ -n "$line" ] || continue
 		del_route_line "$line" || log "WARN: could not delete the demoted default route (${line})"
 	done
-	add_primary_default "RESTORE: uplink reachable again for ${reachable_for}s; primary default route via ${GW} re-added (primary again, fallback ${FALLBACK_IF} back to hot standby)"
+	if has_pinned_default; then
+		log "RESTORE: uplink reachable again for ${reachable_for}s; primary default route already present, demoted copy removed (primary again, fallback ${FALLBACK_IF} back to hot standby)"
+	elif ip route add default via "${GW}" dev "${ENO1_IF}"; then
+		log "RESTORE: uplink reachable again for ${reachable_for}s; primary default route via ${GW} re-added (primary again, fallback ${FALLBACK_IF} back to hot standby)"
+	else
+		log "WARN: uplink reachable again but could not add default route via ${GW} on ${ENO1_IF}; staying on the fallback"
+		return
+	fi
+	ip route flush cache 2>/dev/null || true
 	probe="up"
 	fail_since=0
 	ok_since=0
+}
+
+human_seconds() {
+	local s="$1"
+	if [ "$s" -ge 3600 ]; then
+		echo "$(( s / 3600 ))h$(( (s % 3600) / 60 ))m"
+	elif [ "$s" -ge 60 ]; then
+		echo "$(( s / 60 ))m$(( s % 60 ))s"
+	else
+		echo "${s}s"
+	fi
 }
 
 # One reachability round, every PROBE_INTERVAL seconds while the carrier is up.
 reachability_round() {
 	if probe_via "$ENO1_IF"; then
 		fail_since=0
+		if [ "$hold_logged" -ne 0 ]; then
+			alert outage-over "Internet back on ${ENO1_IF}" "The uplink through ${ENO1_IF} answers again after $(human_seconds $(( EPOCHSECONDS - hold_logged ))). No route was changed while it was down."
+			hold_logged=0
+		fi
 		if [ "$probe" != "down" ]; then
 			probe="up"
 			return
@@ -272,19 +318,27 @@ reachability_round() {
 		del_primary_defaults "FAILOVER: uplink unreachable for ${silent_for}s (carrier up); demoting pinned default route" keep-demoted
 		ensure_demoted_default
 		probe="down"
+		hold_logged=0
 		log "active default route now: $(active_default)"
 		return
 	fi
 	# Nothing to gain: the fallback cannot carry traffic either. Keep the
 	# primary route, say so at most every HOLD_LOG_EVERY seconds, and start a
 	# fresh evidence window (the fallback may come up later in the outage).
-	local why="no default route"
+	local why="no default route" hint="Connecting the ${FALLBACK_IF} hotspot switches traffic to it."
 	if has_fallback_default; then
 		why="no answer to the probe"
+		hint="The ${FALLBACK_IF} route is up but it does not reach the internet either."
 	fi
 	if [ "$hold_logged" -eq 0 ] || [ $(( EPOCHSECONDS - hold_logged )) -ge "$HOLD_LOG_EVERY" ]; then
-		hold_logged=$EPOCHSECONDS
 		log "HOLD: uplink unreachable through ${ENO1_IF} for ${silent_for}s but fallback ${FALLBACK_IF} is not usable (${why}); keeping the primary route"
+	fi
+	if [ "$hold_alerted" -eq 0 ] || [ $(( EPOCHSECONDS - hold_alerted )) -ge "$HOLD_ALERT_EVERY" ]; then
+		hold_alerted=$EPOCHSECONDS
+		alert outage "No internet: ${ENO1_IF} uplink unreachable" "${ENO1_IF} has not reached the internet for $(human_seconds "$silent_for") and the fallback ${FALLBACK_IF} cannot take over (${why}). Nothing is rerouted; internet returns when the ISP recovers. ${hint}"
+	fi
+	if [ "$hold_logged" -eq 0 ]; then
+		hold_logged=$EPOCHSECONDS
 	fi
 	fail_since=0
 }
@@ -317,10 +371,10 @@ usage_tick() {
 			used=$(( usage_last - usage_base ))
 			if has_pinned_default; then
 				log "FALLBACK USAGE: total ${used} bytes through ${FALLBACK_IF} over $(( EPOCHSECONDS - usage_since ))s on fallback"
-				alert restore "Internet back on ${ENO1_IF}" "${FALLBACK_IF} carried $(human_bytes "$used") over $(( EPOCHSECONDS - usage_since ))s"
+				alert restore "Internet back on ${ENO1_IF}" "${FALLBACK_IF} carried $(human_bytes "$used") over $(human_seconds $(( EPOCHSECONDS - usage_since )))."
 			else
 				log "FALLBACK USAGE: ${used} bytes through ${FALLBACK_IF} over $(( EPOCHSECONDS - usage_since ))s; fallback route gone, no default route left"
-				alert fallback-lost "Fallback ${FALLBACK_IF} is gone" "No default route left. ${FALLBACK_IF} carried $(human_bytes "$used") over $(( EPOCHSECONDS - usage_since ))s"
+				alert fallback-lost "Fallback ${FALLBACK_IF} is gone" "No default route left. ${FALLBACK_IF} carried $(human_bytes "$used") over $(human_seconds $(( EPOCHSECONDS - usage_since )))."
 			fi
 			fallback_active=0
 		fi
@@ -352,11 +406,12 @@ usage_tick() {
 	if [ -n "$USAGE_ALERT_BYTES" ] && [ $(( used - usage_alerted )) -ge "$USAGE_ALERT_BYTES" ]; then
 		usage_alerted=$(( usage_alerted + USAGE_ALERT_BYTES ))
 		log "FALLBACK USAGE: ${used} bytes through ${FALLBACK_IF} after $(( EPOCHSECONDS - usage_since ))s on fallback"
-		alert usage "Hotspot data: $(human_bytes "$used")" "${FALLBACK_IF} has carried $(human_bytes "$used") in $(( EPOCHSECONDS - usage_since ))s on fallback"
+		alert usage "Hotspot data: $(human_bytes "$used")" "${FALLBACK_IF} has carried $(human_bytes "$used") in $(human_seconds $(( EPOCHSECONDS - usage_since ))) on fallback."
 	fi
 }
 
 log "starting carrier watch (primary=${ENO1_IF} gw=${GW}, fallback=${FALLBACK_IF}, poll=${POLL}s)"
+PROBE_TARGET_LIST=()
 IFS=',' read -r -a PROBE_TARGET_LIST <<<"$PROBE_TARGETS" || true
 if [ "$PROBE_ENABLED" = "1" ] && [ "${#PROBE_TARGET_LIST[@]}" -eq 0 ]; then
 	log "WARN: PROBE_ENABLED=1 without PROBE_TARGETS; uplink reachability check disabled"
@@ -371,11 +426,13 @@ polls=0
 first_up=1
 next_probe=0
 # probe: last verdict about the primary uplink: unknown | up | down ("down" =
-# the primary route is demoted and the fallback carries traffic).
+# the primary route is demoted and the fallback carries traffic). It survives
+# a carrier loss on purpose: "down" at carrier return resumes demoted.
 probe="unknown"
 fail_since=0
 ok_since=0
 hold_logged=0
+hold_alerted=0
 # Fallback usage episode.
 fallback_active=0
 fallback_reason="unknown"
@@ -393,15 +450,20 @@ while true; do
 	if [ "$c" = "1" ]; then
 		if [ "$last" != "up" ]; then
 			log "${ENO1_IF} carrier UP"
-			if [ "$PROBE_ENABLED" = "1" ] && [ "$first_up" = "1" ] && ! probe_via "$ENO1_IF" 2 && fallback_usable; then
-				start_demoted
+			if [ "$PROBE_ENABLED" = "1" ] && [ "$probe" = "down" ]; then
+				resume_demoted
 			else
 				add_primary_default "RESTORE: carrier back on ${ENO1_IF} — default route via ${GW} re-added (primary again, fallback ${FALLBACK_IF} stays as hot standby)"
 				probe="unknown"
 			fi
-			fail_since=0
 			ok_since=0
 			hold_logged=0
+			fail_since=0
+			if [ "$PROBE_ENABLED" = "1" ] && [ "$first_up" = "1" ]; then
+				# Short first window (see DESIGN CONSTRAINTS): two probe
+				# intervals of silence fail over instead of a whole window.
+				fail_since=$(( EPOCHSECONDS - PROBE_FAILOVER_AFTER + 2 * PROBE_INTERVAL ))
+			fi
 		fi
 		first_up=0
 		last="up"
@@ -416,10 +478,9 @@ while true; do
 				del_primary_defaults "FAILOVER: carrier lost on ${ENO1_IF} — removing pinned default route" all
 				log "active default route now: $(active_default)"
 			fi
-			probe="unknown"
-			fail_since=0
 			ok_since=0
 			hold_logged=0
+			fail_since=0
 		fi
 		last="down"
 	fi
