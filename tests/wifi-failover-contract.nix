@@ -127,7 +127,8 @@
         demoteMetric = probeDemoteMetric;
       };
       fallbackUsageAlertBytes = usageAlertBytes;
-      alertCommand = alertSink;
+      # The option is the EXECUTABLE path, not the package root.
+      alertCommand = "${alertSink}/bin/wifi-failover-alert-sink";
     };
   envProbe = envOf evalProbe;
   failedProbe = failedAssertions evalProbe;
