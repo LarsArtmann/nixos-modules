@@ -18,7 +18,7 @@
   pkgs,
   module,
 }: let
-  harness = ./tests/wifi-failover-state-machine;
+  harness = ./wifi-failover-state-machine;
   tools = [
     pkgs.bash
     pkgs.coreutils
