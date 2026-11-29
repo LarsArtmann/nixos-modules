@@ -264,7 +264,7 @@ group_wififailover() {
 		'modules/wifi-failover/watch.sh' 's|fail_since=$(( EPOCHSECONDS - PROBE_FAILOVER_AFTER + 2 \* PROBE_INTERVAL ))|fail_since=0|'
 	run_case wififailover sm-cable-flap-repins wifi-failover-state-machine fail 'cable back in an outage' \
 		'modules/wifi-failover/watch.sh' 's|&& \[ "$probe" = "down" \]; then|\&\& [ "$probe" = "never" ]; then|'
-	run_case wififailover sm-eviction-stripped wifi-failover-state-machine fail 'pinned evicted: the route table never became' \
+	run_case wififailover sm-eviction-stripped wifi-failover-state-machine fail 'pinned re-installed: the journal never matched' \
 		'modules/wifi-failover/watch.sh' 's|^\t\t\tdel_primary_defaults "FAILOVER: pinned default route re-appeared while the uplink is unreachable; removing it again" keep-demoted$|\t\t\ttrue|'
 	run_case wififailover sm-demoted-route-missing wifi-failover-state-machine fail 'ISP dead: the route table never became' \
 		'modules/wifi-failover/watch.sh' 's|ip -4 route replace default via|ip -4 route replaceX default via|'
