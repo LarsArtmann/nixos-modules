@@ -274,7 +274,7 @@ group_wififailover() {
 	run_case wififailover sm-restart-repins wifi-failover-state-machine fail 'restart into the demotion: the journal never matched' \
 		'modules/wifi-failover/watch.sh' 's|elif \[ "$PROBE_ENABLED" = "1" \] && \[ "$first_up" = "1" \] && ! has_pinned_default && has_demoted_default; then|elif false; then|'
 	run_case wififailover sm-restart-announces wifi-failover-state-machine fail 'a restart into the demotion must not announce a failover' \
-		'modules/wifi-failover/watch.sh' 's|^\t\t\tfallback_inherited=0$|\t\t\ttrue|'
+		'modules/wifi-failover/watch.sh' 's|if \[ "$fallback_inherited" = "1" \]; then|if false; then|'
 	# VM legs (real kernel, hardened unit, strict rp_filter host).
 	run_case wififailover vm-rpf-strict wifi-failover-vm fail 'the module must set loose reverse-path filtering on both of its interfaces' \
 		'modules/wifi-failover/default.nix' 's|rp_filter" = 2;|rp_filter" = 1;|'

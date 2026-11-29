@@ -187,7 +187,8 @@ serviceConfig = lib.mkMerge [
 
 Cross-file contracts: the wifi-failover VM test and state-machine check
 assert on journal markers (`FAILOVER: carrier lost`,
-`FAILOVER: uplink unreachable`, `RESTORE: carrier back`,
+`FAILOVER: uplink unreachable`, `FAILOVER: demoted primary default route`,
+`RESTORE: carrier back`,
 `RESTORE: uplink reachable`, `HOLD:`, `FALLBACK ACTIVE:`,
 `FALLBACK USAGE:`) and the `DEBUG_POLL=1` environment override — renaming log
 lines in `watch.sh` breaks both. In a VM script never match the journal with a

@@ -31,6 +31,11 @@
 # proves that wins under a strict host, including for interfaces that appear
 # after boot (udev applies the per-interface entry on net add).
 #
++# The node also refuses unprivileged ICMP echo sockets (ping_group_range):
+# without the unit's CAP_NET_RAW, `ping -I <iface>` would otherwise leave
+# through ping's datagram-socket fallback and the capability pin could not
+# bite (the 2026-11-29 harness run passed with the capability stripped).
+#
 # Legs (each marker is asserted on the journal, the table and the hook):
 #   boot tolerance, carrier out/in, ISP dead (demote + traffic through the
 #   fallback), usage alert, re-installed pinned route evicted, ISP back
@@ -62,6 +67,7 @@ in {
     boot.kernel.sysctl = {
       "net.ipv4.conf.all.rp_filter" = 1;
       "net.ipv4.conf.default.rp_filter" = 1;
+      "net.ipv4.ping_group_range" = "1 0";
     };
 
     services.wifi-failover = {
@@ -151,8 +157,10 @@ in {
 
     def wait_demoted(before, what):
         wait_new(DEMOTE, before, what)
-        wait_cmd(f"ip -4 route show default | head -n 1 | grep -qF '{STANDBY}'", f"{what}: the demoted primary must lose against the fallback (first default: " + first_default() + ")")
-        machine.succeed(f"ip -4 route show default | grep -qF '{DEMOTED}'")
+        wait_cmd(
+            f"ip -4 route show default | head -n 1 | grep -qF '{STANDBY}' && ip -4 route show default | grep -qxF '{DEMOTED}'",
+            f"{what}: the demoted primary must lose against the fallback (first default: " + first_default() + ")",
+        )
 
     def wait_promoted(before, what):
         wait_new(PROMOTE, before, what)
