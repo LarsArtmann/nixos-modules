@@ -34,6 +34,8 @@
 | wifi-failover: a dead probe round stalls the 1 s carrier poll (4 to 6 s per round, up to 9 s in the round that also tests the hotspot), so a cable pull inside those seconds is handled late | 🔴 `TODO` | Medium | 2h | `reachability_round` and `probe_via` in `modules/wifi-failover/watch.sh` run the pings inline; VM measurement in SystemNix `docs/services/wifi-failover.md` "Known limits" |
 | wifi-failover: export fallback usage as a textfile metric, rx and tx apart, instead of journal markers only | 🔴 `TODO` | Low | 1h | `usage_tick` counts rx+tx combined; no metric exists |
 | wifi-failover: IPv6 defaults are removed on failover and never restored | 🔴 `TODO` | Low | 1h | the v6 block of `del_primary_defaults` in `modules/wifi-failover/watch.sh`; they return only with the next router advertisement |
+| wifi-failover: a VM-level negative leg proving the eviction table assertions of legs 6 and 10 bite (today only the positive exact-match control in leg 3 protects them) | 🔴 `TODO` | Medium | 30min | `tests/wifi-failover.nix` `ROUTES` normalization; the harness leg would mutate `del_route_line` or the eviction call and expect `the re-installed pinned route must be evicted` |
+| wifi-failover: log the alert hook's outcome (exit status or a one-line result) instead of discarding it, so a notice that never renders is visible | 🔴 `TODO` | Medium | 20min | `alert()` in `modules/wifi-failover/watch.sh` sends the hook's output to `/dev/null`; only a failure or a timeout is logged |
 
 ## Low Impact
 
