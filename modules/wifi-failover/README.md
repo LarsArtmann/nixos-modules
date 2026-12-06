@@ -34,23 +34,23 @@ and re-adds on carrier return).
 
 ## Options
 
-| Option                   | Type         | Default   | Notes                                           |
-| ------------------------ | ------------ | --------- | ----------------------------------------------- |
-| `enable`                 | bool         | false     | inert until enabled                             |
-| `ethernetInterface`      | str          | `"eno1"`  | primary (static IP)                             |
-| `fallbackInterface`      | str          | `"wlan0"` | NM-managed standby                              |
-| `gateway`                | nullOr str   | null      | null → derived from `networking.defaultGateway` |
-| `pollIntervalSeconds`    | positive int | 1         | cable pull detected within one poll             |
-| `trustFallbackInterface` | bool         | true      | adds fallback to `firewall.trustedInterfaces`   |
-| `reachabilityCheck.enable` | bool        | false     | opt-in dead-ISP trigger (cable still linked)     |
-| `reachabilityCheck.targets` | nonEmptyListOf str | `["1.1.1.1" "9.9.9.9"]` | anycast IPv4 targets; any answer = reachable |
-| `reachabilityCheck.intervalSeconds` | positive int | 5 | seconds between reachability rounds            |
-| `reachabilityCheck.failoverAfterSeconds` | positive int | 30 | silence needed before demotion; >= 2 rounds asserted |
-| `reachabilityCheck.failbackAfterSeconds` | positive int | 120 | continuous answers before the promote         |
-| `reachabilityCheck.probeTimeoutSeconds` | positive int | 2 | per-ping reply wait                            |
-| `reachabilityCheck.demoteMetric` | positive int | 10000 | metric of the demoted primary route; >= 1000 asserted |
-| `fallbackUsageAlertBytes` | nullOr positive int | null | usage alert cadence; measurement only, no cap |
-| `alertCommand` | nullOr path | null      | `<cmd> <event> <summary> <body>` on fallback events |
+| Option                                   | Type                | Default                 | Notes                                                 |
+| ---------------------------------------- | ------------------- | ----------------------- | ----------------------------------------------------- |
+| `enable`                                 | bool                | false                   | inert until enabled                                   |
+| `ethernetInterface`                      | str                 | `"eno1"`                | primary (static IP)                                   |
+| `fallbackInterface`                      | str                 | `"wlan0"`               | NM-managed standby                                    |
+| `gateway`                                | nullOr str          | null                    | null → derived from `networking.defaultGateway`       |
+| `pollIntervalSeconds`                    | positive int        | 1                       | cable pull detected within one poll                   |
+| `trustFallbackInterface`                 | bool                | true                    | adds fallback to `firewall.trustedInterfaces`         |
+| `reachabilityCheck.enable`               | bool                | false                   | opt-in dead-ISP trigger (cable still linked)          |
+| `reachabilityCheck.targets`              | nonEmptyListOf str  | `["1.1.1.1" "9.9.9.9"]` | anycast IPv4 targets; any answer = reachable          |
+| `reachabilityCheck.intervalSeconds`      | positive int        | 5                       | seconds between reachability rounds                   |
+| `reachabilityCheck.failoverAfterSeconds` | positive int        | 30                      | silence needed before demotion; >= 2 rounds asserted  |
+| `reachabilityCheck.failbackAfterSeconds` | positive int        | 120                     | continuous answers before the promote                 |
+| `reachabilityCheck.probeTimeoutSeconds`  | positive int        | 2                       | per-ping reply wait                                   |
+| `reachabilityCheck.demoteMetric`         | positive int        | 10000                   | metric of the demoted primary route; >= 1000 asserted |
+| `fallbackUsageAlertBytes`                | nullOr positive int | null                    | usage alert cadence; measurement only, no cap         |
+| `alertCommand`                           | nullOr path         | null                    | `<cmd> <event> <summary> <body>` on fallback events   |
 
 ## Design notes
 

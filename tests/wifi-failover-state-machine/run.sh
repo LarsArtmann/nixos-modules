@@ -61,7 +61,7 @@ trap stop EXIT
 # stalls, /proc/<pid>/stat settles it: state Z (or no process left) means it
 # exited, and `wait` then returns at once with its status.
 alive() {
-	local before after stat state status=0 deadline=$(( EPOCHSECONDS + 15 ))
+	local before after stat state status=0 deadline=$((EPOCHSECONDS + 15))
 	before="$(grep -c 'DEBUG poll=' "$LOG" || true)"
 	while :; do
 		after="$(grep -c 'DEBUG poll=' "$LOG" || true)"
@@ -90,7 +90,7 @@ alive() {
 # an upper bound. The timing that matters lives inside the daemon.
 # within <seconds> <ERE> <what>: the journal must match within the budget.
 within() {
-	local seconds="$1" regex="$2" what="$3" deadline=$(( EPOCHSECONDS + $1 ))
+	local seconds="$1" regex="$2" what="$3" deadline=$((EPOCHSECONDS + $1))
 	while ! grep -qE -- "$regex" "$LOG"; do
 		kill -0 "$DAEMON_PID" 2>/dev/null || alive
 		if [ "$EPOCHSECONDS" -ge "$deadline" ]; then
@@ -105,7 +105,7 @@ within() {
 # must exceed <count> (for markers an earlier phase of the scenario already
 # wrote once).
 within_after() {
-	local seconds="$1" regex="$2" count="$3" what="$4" deadline=$(( EPOCHSECONDS + $1 ))
+	local seconds="$1" regex="$2" count="$3" what="$4" deadline=$((EPOCHSECONDS + $1))
 	while [ "$(grep -cE -- "$regex" "$LOG" || true)" -le "$count" ]; do
 		kill -0 "$DAEMON_PID" 2>/dev/null || alive
 		if [ "$EPOCHSECONDS" -ge "$deadline" ]; then
@@ -122,7 +122,7 @@ count_log() { grep -cE -- "$1" "$LOG" || true; }
 # the budget (the journal marker is written just before the hook runs, so a
 # scenario never counts events without this wait).
 hook_within() {
-	local seconds="$1" regex="$2" what="$3" deadline=$(( EPOCHSECONDS + $1 ))
+	local seconds="$1" regex="$2" what="$3" deadline=$((EPOCHSECONDS + $1))
 	while ! grep -qE -- "$regex" "$WFSM_ALERTS"; do
 		kill -0 "$DAEMON_PID" 2>/dev/null || alive
 		if [ "$EPOCHSECONDS" -ge "$deadline" ]; then
@@ -219,7 +219,7 @@ table_is() {
 # journal marker is written BEFORE the action it announces, so every assertion
 # that follows an action waits for the table to converge.
 table_becomes() {
-	local what="$1" deadline=$(( EPOCHSECONDS + 20 ))
+	local what="$1" deadline=$((EPOCHSECONDS + 20))
 	shift
 	while ! table_matches "$@"; do
 		kill -0 "$DAEMON_PID" 2>/dev/null || alive
@@ -233,7 +233,7 @@ table_becomes() {
 
 alerts() { grep -c "^$1|" "$WFSM_ALERTS" || true; }
 alerts_become() {
-	local seconds="$1" event="$2" count="$3" what="$4" deadline=$(( EPOCHSECONDS + $1 )) got=0
+	local seconds="$1" event="$2" count="$3" what="$4" deadline=$((EPOCHSECONDS + $1)) got=0
 	while [ "$got" -lt "$count" ]; do
 		got="$(alerts "$event")"
 		[ "$got" -lt "$count" ] || break
@@ -309,7 +309,7 @@ up_since=$EPOCHSECONDS
 within 30 'RESTORE: uplink reachable again for [0-9]+s; primary default route via 192.168.0.1 re-added' "ISP back"
 table_becomes "ISP back" "$pinned" "$standby"
 failback_for="$(seconds_in 'RESTORE: uplink reachable again for [0-9]+s')"
-if [ "${failback_for:-0}" -lt 3 ] || [ $(( EPOCHSECONDS - up_since )) -lt 3 ]; then
+if [ "${failback_for:-0}" -lt 3 ] || [ $((EPOCHSECONDS - up_since)) -lt 3 ]; then
 	fail "failback needs a whole window after the final answer: promoted after ${failback_for:-?}s"
 fi
 within 20 'FALLBACK USAGE: total [0-9]+ bytes through wlan0 over [0-9]+s on fallback' "usage total at failback"
@@ -363,7 +363,7 @@ isp down
 daemon PROBE_FAILOVER_AFTER=30
 started=$EPOCHSECONDS
 within 20 'FAILOVER: uplink unreachable for [0-9]+s \(carrier up\); demoting pinned default route \(' "daemon start during an outage"
-elapsed=$(( EPOCHSECONDS - started ))
+elapsed=$((EPOCHSECONDS - started))
 if [ "$elapsed" -gt 12 ]; then
 	fail "a daemon start during an outage must not wait a whole window (${elapsed}s)"
 fi
@@ -478,8 +478,8 @@ cable down
 marked=$EPOCHSECONDS
 within 20 'FALLBACK ACTIVE' "cable out"
 within 20 'WARN: alert command failed or timed out \(event failover\)' "hook timeout"
-if [ $(( EPOCHSECONDS - marked )) -gt 10 ]; then
-	fail "a hanging hook stalled the daemon for $(( EPOCHSECONDS - marked ))s"
+if [ $((EPOCHSECONDS - marked)) -gt 10 ]; then
+	fail "a hanging hook stalled the daemon for $((EPOCHSECONDS - marked))s"
 fi
 cable up
 within 20 'RESTORE: carrier back on eth0' "cable back"

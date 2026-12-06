@@ -24,11 +24,11 @@
         "nixpkgs": "nixpkgs"
       },
       "locked": {
-        "lastModified": 1795591562,
-        "narHash": "sha256-w8E+mQryepGyfPKb0eZb+aDePA4YJQryHeksikPlhxg=",
+        "lastModified": 1795957005,
+        "narHash": "sha256-v1V1pdJORCJcvKMOisnOOEKNtWlC8+gKl/TABlvuS28=",
         "owner": "Artmann-Technologies",
         "repo": "docs-gates",
-        "rev": "bfdefbaf73d668fd4b2aab787ddecee7dc046d56",
+        "rev": "36c8a7ca60403b41c4e7d8ffd7a6705cb16123ac",
         "type": "github"
       },
       "original": {
@@ -59,11 +59,11 @@
         "samber-do-auditlog": "samber-do-auditlog"
       },
       "locked": {
-        "lastModified": 1795195259,
-        "narHash": "sha256-fhTB+L01NtqCAlhkqWqEWQCU8hU/EwA203FGHIDgUxM=",
+        "lastModified": 1795675037,
+        "narHash": "sha256-SyxiLa7bmknA8+/o/slvKkiNfAk0emeeoIdKX2egnaQ=",
         "ref": "refs/heads/master",
-        "rev": "dccfd10aa5294bbb7b8ec7a0ab36c8f9c60b1633",
-        "revCount": 1931,
+        "rev": "a38c1bfbbf477992a12a86c426a4659e13e37c5c",
+        "revCount": 1949,
         "type": "git",
         "url": "ssh://git@github.com/LarsArtmann/erraudit"
       },
@@ -142,11 +142,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1793686154,
-        "narHash": "sha256-Zb/0L3soxrkfcrywpfp0J++0WFLB3tzh0Xtx9up+VNc=",
+        "lastModified": 1795742716,
+        "narHash": "sha256-ddfB/7u6gJk6VjxNOZit/MZssPhnFzC8BI5lfp6TuIk=",
         "owner": "cachix",
         "repo": "git-hooks.nix",
-        "rev": "204b6977e00caac19e2313015a598543ca7be150",
+        "rev": "26f3f17f0d64137a569aa30ad953a59ab6662be2",
         "type": "github"
       },
       "original": {
@@ -192,11 +192,11 @@
     "go-composable-business-types": {
       "flake": false,
       "locked": {
-        "lastModified": 1795043498,
-        "narHash": "sha256-pXwJuFWg9uwkOxJ+astiGePA8YSlBHAaZGgT3AwIepg=",
+        "lastModified": 1795393514,
+        "narHash": "sha256-3XfSqvqJZT45eQSRg/xk/wOmxPto7P9dwgGzy+98zk0=",
         "ref": "refs/heads/master",
-        "rev": "76dc4bb29ec1f41896b3c60d75c5f03f8031cb6a",
-        "revCount": 400,
+        "rev": "e86d4273dbdb873dcc4a672a1a8db4585bb6aedf",
+        "revCount": 401,
         "type": "git",
         "url": "ssh://git@github.com/LarsArtmann/go-composable-business-types"
       },
@@ -225,11 +225,11 @@
     "go-filewatcher": {
       "flake": false,
       "locked": {
-        "lastModified": 1794909309,
-        "narHash": "sha256-xF3Icc4xwQkfCC37LvnYLiC2HmoME5jxydJImreRux4=",
+        "lastModified": 1795393610,
+        "narHash": "sha256-c+OqOchM51dhxMGgQytCFg81wp0wfS0WzhLxLSiI1bg=",
         "owner": "LarsArtmann",
         "repo": "go-filewatcher",
-        "rev": "26459bad4eadb48ad47d7c1e09d827b631d03aaf",
+        "rev": "3c074addbe083d8061d47476e02867d3686c8b5b",
         "type": "github"
       },
       "original": {
@@ -259,11 +259,11 @@
     "go-ndjson": {
       "flake": false,
       "locked": {
-        "lastModified": 1794766182,
-        "narHash": "sha256-ypob3k8wen7p8O+eWrKTAvVP/HTMsBOW19BA86E64z8=",
+        "lastModified": 1795393019,
+        "narHash": "sha256-Q5309rqcoGHkYjGgjXRmR6MD40eBQ1I+frxsyflMFRY=",
         "owner": "LarsArtmann",
         "repo": "go-ndjson",
-        "rev": "c077cd7e3b7e01f7355f15fe3eec0d684ce6b135",
+        "rev": "003c1caffad7ae200bdd563fb0191e1f1988d1b3",
         "type": "github"
       },
       "original": {
@@ -318,11 +318,11 @@
     "gogenfilter": {
       "flake": false,
       "locked": {
-        "lastModified": 1795038246,
-        "narHash": "sha256-8ChGlQNi9HHj+EsLKttFN3omeIWbFJvbEIWIWmJVV8s=",
+        "lastModified": 1795195617,
+        "narHash": "sha256-R2xHPy+DZPczRb7uMdHyP8IJCptH+GGKcLXRe1eDKF8=",
         "owner": "LarsArtmann",
         "repo": "gogenfilter",
-        "rev": "51cf3eaaa3940c63754694371cad685c0eb4c8d8",
+        "rev": "512bd05e0decccf9cbd3705df69e3952f13547f0",
         "type": "github"
       },
       "original": {
@@ -357,11 +357,11 @@
     },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1795234589,
-        "narHash": "sha256-f/VVvxf5RsQgWVhUtefoca5ktVg0DA2bnkMOcmSnozo=",
+        "lastModified": 1795761588,
+        "narHash": "sha256-lyvlcjA/bJySrgwKiEoIYFNkDJM6aOck6/9gGRm9He4=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
+        "rev": "78cc855faf4382e44b781c23bf9f456b924ef0e2",
         "type": "github"
       },
       "original": {
@@ -373,11 +373,11 @@
     },
     "nixpkgs_2": {
       "locked": {
-        "lastModified": 1795234589,
-        "narHash": "sha256-f/VVvxf5RsQgWVhUtefoca5ktVg0DA2bnkMOcmSnozo=",
+        "lastModified": 1796087880,
+        "narHash": "sha256-P2MPChVGraSc3Lt8RCUpTwu07reSinLxqmVV/rzq2io=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
+        "rev": "c555305170f8bdcc9d420912c04cdf3d6d61d08c",
         "type": "github"
       },
       "original": {
@@ -472,11 +472,11 @@
         "nixpkgs": "nixpkgs_3"
       },
       "locked": {
-        "lastModified": 1795615686,
-        "narHash": "sha256-/C0FK2Fwq0aWE/GADYyYbAIdQeGfYBbWMin3tfks1NA=",
+        "lastModified": 1796276933,
+        "narHash": "sha256-E2C564piKu5af5zZVZh2xQjz/eH45Dj8o8xRGfzT5L0=",
         "owner": "numtide",
         "repo": "treefmt-nix",
-        "rev": "b7b56d3c8833016c650ca542b1230e6130299741",
+        "rev": "6a8b297e5511e51b6da5b6c72de8ff85aba1dcaf",
         "type": "github"
       },
       "original": {

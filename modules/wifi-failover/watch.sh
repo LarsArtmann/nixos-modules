@@ -223,10 +223,10 @@ probe_via() {
 	# bind_to_device), so the packet rides that interface's own route to the
 	# target, never the table's best default.
 	local if_name="$1" passes="${2:-1}" pass target
-	for (( pass = 1; pass <= passes; pass++ )); do
+	for ((pass = 1; pass <= passes; pass++)); do
 		for target in "${PROBE_TARGET_LIST[@]}"; do
 			[ -n "$target" ] || continue
-			if ping -4 -n -I "$if_name" -c1 -W "$PROBE_TIMEOUT" -w $(( PROBE_TIMEOUT + 1 )) "$target" >/dev/null 2>&1; then
+			if ping -4 -n -I "$if_name" -c1 -W "$PROBE_TIMEOUT" -w $((PROBE_TIMEOUT + 1)) "$target" >/dev/null 2>&1; then
 				return 0
 			fi
 		done
@@ -258,7 +258,7 @@ resume_at_start() {
 promote_primary() {
 	# The uplink answered for PROBE_FAILBACK_AFTER: drop the demoted copy and
 	# put the metric-0 default back.
-	local reachable_for=$(( EPOCHSECONDS - ok_since )) line
+	local reachable_for=$((EPOCHSECONDS - ok_since)) line
 	local -a demoted=()
 	mapfile -t demoted < <(demoted_v4_lines)
 	for line in "${demoted[@]}"; do
@@ -282,9 +282,9 @@ promote_primary() {
 human_seconds() {
 	local s="$1"
 	if [ "$s" -ge 3600 ]; then
-		echo "$(( s / 3600 ))h$(( (s % 3600) / 60 ))m"
+		echo "$((s / 3600))h$(((s % 3600) / 60))m"
 	elif [ "$s" -ge 60 ]; then
-		echo "$(( s / 60 ))m$(( s % 60 ))s"
+		echo "$((s / 60))m$((s % 60))s"
 	else
 		echo "${s}s"
 	fi
@@ -294,20 +294,20 @@ human_seconds() {
 # Every exit is status 0: the loop calls this as a plain command under `set -e`.
 reachability_round() {
 	if probe_via "$ENO1_IF"; then
-	fail_since=0
-	if [ "$hold_since" -ne 0 ]; then
-		alert outage-over "Internet back on ${ENO1_IF}" "The uplink through ${ENO1_IF} answers again after $(human_seconds $(( EPOCHSECONDS - hold_since ))). No route was changed while it was down."
-		hold_since=0
-		hold_logged=0
-	fi
-	if [ "$probe" != "down" ]; then
-		probe="up"
+		fail_since=0
+		if [ "$hold_since" -ne 0 ]; then
+			alert outage-over "Internet back on ${ENO1_IF}" "The uplink through ${ENO1_IF} answers again after $(human_seconds $((EPOCHSECONDS - hold_since))). No route was changed while it was down."
+			hold_since=0
+			hold_logged=0
+		fi
+		if [ "$probe" != "down" ]; then
+			probe="up"
+			return 0
+		fi
+		[ "$ok_since" -gt 0 ] || ok_since=$EPOCHSECONDS
+		[ $((EPOCHSECONDS - ok_since)) -ge "$PROBE_FAILBACK_AFTER" ] || return 0
+		promote_primary
 		return 0
-	fi
-	[ "$ok_since" -gt 0 ] || ok_since=$EPOCHSECONDS
-	[ $(( EPOCHSECONDS - ok_since )) -ge "$PROBE_FAILBACK_AFTER" ] || return 0
-	promote_primary
-	return 0
 	fi
 	ok_since=0
 	if [ "$probe" = "down" ]; then
@@ -321,7 +321,7 @@ reachability_round() {
 		return 0
 	fi
 	[ "$fail_since" -gt 0 ] || fail_since=$EPOCHSECONDS
-	local silent_for=$(( EPOCHSECONDS - fail_since ))
+	local silent_for=$((EPOCHSECONDS - fail_since))
 	[ "$silent_for" -ge "$PROBE_FAILOVER_AFTER" ] || return 0
 	if fallback_usable; then
 		fallback_reason="uplink unreachable through ${ENO1_IF} for ${silent_for}s (cable still connected)"
@@ -343,13 +343,13 @@ reachability_round() {
 		hint="The ${FALLBACK_IF} route is up but it does not reach the internet either."
 	fi
 	[ "$hold_since" -gt 0 ] || hold_since=$now
-	if [ "$hold_logged" -eq 0 ] || [ $(( now - hold_logged )) -ge "$HOLD_LOG_EVERY" ]; then
+	if [ "$hold_logged" -eq 0 ] || [ $((now - hold_logged)) -ge "$HOLD_LOG_EVERY" ]; then
 		hold_logged=$now
 		log "HOLD: uplink unreachable through ${ENO1_IF} for ${silent_for}s but fallback ${FALLBACK_IF} is not usable (${why}); keeping the primary route"
 	fi
-	if [ "$hold_alerted" -eq 0 ] || [ $(( now - hold_alerted )) -ge "$HOLD_ALERT_EVERY" ]; then
+	if [ "$hold_alerted" -eq 0 ] || [ $((now - hold_alerted)) -ge "$HOLD_ALERT_EVERY" ]; then
 		hold_alerted=$now
-		alert outage "No internet: ${ENO1_IF} uplink unreachable" "${ENO1_IF} has not reached the internet for $(human_seconds $(( now - hold_since ))) and the fallback ${FALLBACK_IF} cannot take over (${why}). Nothing is rerouted; internet returns when the ISP recovers. ${hint}"
+		alert outage "No internet: ${ENO1_IF} uplink unreachable" "${ENO1_IF} has not reached the internet for $(human_seconds $((now - hold_since))) and the fallback ${FALLBACK_IF} cannot take over (${why}). Nothing is rerouted; internet returns when the ISP recovers. ${hint}"
 	fi
 	fail_since=0
 }
@@ -359,17 +359,17 @@ iface_bytes() {
 	local rx tx
 	rx="$(cat "/sys/class/net/$1/statistics/rx_bytes" 2>/dev/null)" || return 0
 	tx="$(cat "/sys/class/net/$1/statistics/tx_bytes" 2>/dev/null)" || return 0
-	echo $(( rx + tx ))
+	echo $((rx + tx))
 }
 
 human_bytes() {
 	local bytes="$1"
 	if [ "$bytes" -ge 1073741824 ]; then
-		echo "$(( bytes / 1073741824 )).$(( (bytes % 1073741824) * 10 / 1073741824 )) GiB"
+		echo "$((bytes / 1073741824)).$(((bytes % 1073741824) * 10 / 1073741824)) GiB"
 	elif [ "$bytes" -ge 1048576 ]; then
-		echo "$(( bytes / 1048576 )) MiB"
+		echo "$((bytes / 1048576)) MiB"
 	else
-		echo "$(( bytes / 1024 )) KiB"
+		echo "$((bytes / 1024)) KiB"
 	fi
 }
 
@@ -379,13 +379,13 @@ usage_tick() {
 	local now_bytes used note
 	if has_pinned_default || ! has_fallback_default; then
 		if [ "$fallback_active" = "1" ]; then
-			used=$(( usage_last - usage_base ))
+			used=$((usage_last - usage_base))
 			if has_pinned_default; then
-				log "FALLBACK USAGE: total ${used} bytes through ${FALLBACK_IF} over $(( EPOCHSECONDS - usage_since ))s on fallback"
-				alert restore "Internet back on ${ENO1_IF}" "${FALLBACK_IF} carried $(human_bytes "$used") over $(human_seconds $(( EPOCHSECONDS - usage_since )))."
+				log "FALLBACK USAGE: total ${used} bytes through ${FALLBACK_IF} over $((EPOCHSECONDS - usage_since))s on fallback"
+				alert restore "Internet back on ${ENO1_IF}" "${FALLBACK_IF} carried $(human_bytes "$used") over $(human_seconds $((EPOCHSECONDS - usage_since)))."
 			else
-				log "FALLBACK USAGE: ${used} bytes through ${FALLBACK_IF} over $(( EPOCHSECONDS - usage_since ))s; fallback route gone, no usable default route left"
-				alert fallback-lost "Fallback ${FALLBACK_IF} is gone" "No usable default route left. ${FALLBACK_IF} carried $(human_bytes "$used") over $(human_seconds $(( EPOCHSECONDS - usage_since )))."
+				log "FALLBACK USAGE: ${used} bytes through ${FALLBACK_IF} over $((EPOCHSECONDS - usage_since))s; fallback route gone, no usable default route left"
+				alert fallback-lost "Fallback ${FALLBACK_IF} is gone" "No usable default route left. ${FALLBACK_IF} carried $(human_bytes "$used") over $(human_seconds $((EPOCHSECONDS - usage_since)))."
 			fi
 			fallback_active=0
 		fi
@@ -417,11 +417,11 @@ usage_tick() {
 		usage_base=0
 	fi
 	usage_last="$now_bytes"
-	used=$(( now_bytes - usage_base ))
-	if [ -n "$USAGE_ALERT_BYTES" ] && [ $(( used - usage_alerted )) -ge "$USAGE_ALERT_BYTES" ]; then
-		usage_alerted=$(( usage_alerted + USAGE_ALERT_BYTES ))
-		log "FALLBACK USAGE: ${used} bytes through ${FALLBACK_IF} after $(( EPOCHSECONDS - usage_since ))s on fallback"
-		alert usage "Hotspot data: $(human_bytes "$used")" "${FALLBACK_IF} has carried $(human_bytes "$used") in $(human_seconds $(( EPOCHSECONDS - usage_since ))) on fallback."
+	used=$((now_bytes - usage_base))
+	if [ -n "$USAGE_ALERT_BYTES" ] && [ $((used - usage_alerted)) -ge "$USAGE_ALERT_BYTES" ]; then
+		usage_alerted=$((usage_alerted + USAGE_ALERT_BYTES))
+		log "FALLBACK USAGE: ${used} bytes through ${FALLBACK_IF} after $((EPOCHSECONDS - usage_since))s on fallback"
+		alert usage "Hotspot data: $(human_bytes "$used")" "${FALLBACK_IF} has carried $(human_bytes "$used") in $(human_seconds $((EPOCHSECONDS - usage_since))) on fallback."
 	fi
 }
 
@@ -485,13 +485,13 @@ while true; do
 			if [ "$PROBE_ENABLED" = "1" ] && [ "$first_up" = "1" ]; then
 				# Short first window (see DESIGN CONSTRAINTS): two probe
 				# intervals of silence fail over instead of a whole window.
-				fail_since=$(( EPOCHSECONDS - PROBE_FAILOVER_AFTER + 2 * PROBE_INTERVAL ))
+				fail_since=$((EPOCHSECONDS - PROBE_FAILOVER_AFTER + 2 * PROBE_INTERVAL))
 			fi
 		fi
 		first_up=0
 		last="up"
 		if [ "$PROBE_ENABLED" = "1" ] && [ "$EPOCHSECONDS" -ge "$next_probe" ]; then
-			next_probe=$(( EPOCHSECONDS + PROBE_INTERVAL ))
+			next_probe=$((EPOCHSECONDS + PROBE_INTERVAL))
 			reachability_round
 		fi
 	else

@@ -9,10 +9,16 @@ set -euo pipefail
 iface="" target=""
 while [ $# -gt 0 ]; do
 	case "$1" in
-	-I) iface="$2"; shift 2 ;;
+	-I)
+		iface="$2"
+		shift 2
+		;;
 	-c | -W | -w) shift 2 ;;
 	-4 | -n) shift ;;
-	*) target="$1"; shift ;;
+	*)
+		target="$1"
+		shift
+		;;
 	esac
 done
 if [ -z "$iface" ] || [ -z "$target" ]; then

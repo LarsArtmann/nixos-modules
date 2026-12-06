@@ -161,7 +161,7 @@ everything; nothing is pushed.
      assertion must become "exactly once when enabled, absent when disabled".
    - `format`/`treefmt`: `tests/modules.nix` is now formatted (`nix fmt`,
      17:53), not yet re-checked.
-   Effort: S.
+     Effort: S.
 2. **The harvest is still not done.** Neither the 50 items of the 06:05
    report nor this report's are in `TODO_LIST.md` or `ROADMAP.md`; docs-gates
    reports freshness and audit-all red. I chose to do the work first and
@@ -216,13 +216,13 @@ everything; nothing is pushed.
    not exist. It removed nothing; the text still breaks "never `rm`". Second
    time in two sessions.
 6. **`buildflow --fix` on a tree that did not compile** started a dependency
-  update ("Updating module"); it failed, and `go.mod` and `go.sum` were
-  restored by the tool. Nothing was lost by luck, not by care.
+   update ("Updating module"); it failed, and `go.mod` and `go.sum` were
+   restored by the tool. Nothing was lost by luck, not by care.
 7. **A flaky spec shipped with the previous session** and survived a dozen
-  green runs; it surfaced by accident under BuildFlow's coverage run.
+   green runs; it surfaced by accident under BuildFlow's coverage run.
 8. **Not broken, for the record**: the deployed bash `modloc` is untouched and
    works; nixos-modules is green and pushed; nothing user-facing changed on
-  any host.
+   any host.
 
 **What did you forget?**
 
