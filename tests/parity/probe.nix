@@ -26,10 +26,10 @@
   stripHash = s:
     lib.concatStringsSep ""
     (map (x:
-      if builtins.isList x
-      then "<h>-"
-      else x)
-    (builtins.split "[0-9a-z]{32}-" s));
+        if builtins.isList x
+        then "<h>-"
+        else x)
+      (builtins.split "[0-9a-z]{32}-" s));
 
   norm = x:
     if isOverride x
