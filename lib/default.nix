@@ -330,10 +330,10 @@ in {
     parts = builtins.split portRegex text;
     digitGroups = builtins.filter (g: builtins.isString g && builtins.match "[0-9]+" g != null) (
       lib.flatten (map (x:
-        if builtins.isList x
-        then x
-        else [])
-      parts)
+          if builtins.isList x
+          then x
+          else [])
+        parts)
     );
     portCandidates = builtins.filter (g: builtins.match "0[0-9]+" g == null) digitGroups;
   in
