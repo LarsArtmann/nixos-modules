@@ -84,10 +84,10 @@
     groups =
       builtins.filter (g: builtins.isString g && builtins.match "[0-9]+" g != null)
       (lib.flatten (map (x:
-        if builtins.isList x
-        then x
-        else [])
-      parts));
+          if builtins.isList x
+          then x
+          else [])
+        parts));
   in
     map lib.toInt groups;
   coveredPorts = lib.unique (lib.concatMap urlPorts gatusUrls);
