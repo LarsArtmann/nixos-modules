@@ -280,14 +280,14 @@ history before the first push.
 
 ## f) NEXT (prioritized; ⚠ = owner-gated, § = agent-runnable)
 
-1. § (modloc) Fix the two red checks: the completion file is
-   `share/bash-completion/completions/modloc.bash`; the NixOS module check
-   asserts "exactly once when enabled, absent when disabled". Then
-   `nix flake check -L --keep-going` and `--all-systems --no-build`. S.
-2. § (modloc) Re-run `buildflow --build-mode full` for a verdict; if `lychee`
-   hangs again, file it at BuildFlow. S.
-3. § (modloc) Commit check: `scripts/coverage-floor.sh` and `tests/modules.nix`
-   were uncommitted formatting-only changes at report time. 1min.
+1. ~~§ (modloc) Fix the two red checks: the completion file is~~ done at `342b459; nix flake check all green 2026-12-15`
+   ~~`share/bash-completion/completions/modloc.bash`; the NixOS module check~~
+   ~~asserts "exactly once when enabled, absent when disabled". Then~~
+   ~~`nix flake check -L --keep-going` and `--all-systems --no-build`. S.~~
+2. ~~§ (modloc) Re-run `buildflow --build-mode full` for a verdict; if `lychee`~~ done — full verdict re-run 2026-12-15: red only over the untracked-binary finding (screenshot, untracked same day); docs-gates gates PASS; lychee did not hang
+   ~~hangs again, file it at BuildFlow. S.~~
+3. ~~§ (modloc) Commit check: `scripts/coverage-floor.sh` and `tests/modules.nix`~~ done at `07643d7`, ` ba2f312`
+   ~~were uncommitted formatting-only changes at report time. 1min.~~
 4. ⚠ (modloc) History before the first push: squash or not (g.2). 1min.
 5. ⚠ (modloc) License: MIT or keep the proprietary text (g.1). 1min.
 6. ⚠ (modloc) Push, then watch the first run of `.forgejo/workflows/ci.yml`
@@ -312,36 +312,36 @@ history before the first push.
     once the newest-link check is done. S.
 14. § (nixos-modules) Check the CI run of `210eced`, then close the CI-watch
     row. 5min.
-15. § (modloc) Bite-proofs for the specs (e.2). M.
-16. § (repo: cmdguard) File: a root command that runs itself bypasses the
-    middleware chain (verified by a panicking spec). S.
-17. § (repo: cmdguard) File: help hides the allowed values of a `string`
-    flag while the enum error's hint points at that help. S.
-18. § (repo: cmdguard) File: unknown-flag and missing-value errors leave
-    `ExecuteWithArgs` without a sentinel. S.
-19. § (repo: cmdguard) File or fix: `testutil.AssertDescribeContract` is not
-    in the published v5.1.0 module; the cmdguard skill tells consumers it is.
-    S.
+15. ~~§ (modloc) Bite-proofs for the specs (e.2). M.~~ done at `eff5a15 (2026-12-15): the stale case was malformed since bea5001; repaired`, ` all 12 fast cases bit twice`
+16. ~~§ (repo: cmdguard) File: a root command that runs itself bypasses the~~ done — filed 2026-12-15 as cmdguard#42
+    ~~middleware chain (verified by a panicking spec). S.~~
+17. ~~§ (repo: cmdguard) File: help hides the allowed values of a `string`~~ done — filed 2026-12-15 as cmdguard#43
+    ~~flag while the enum error's hint points at that help. S.~~
+18. ~~§ (repo: cmdguard) File: unknown-flag and missing-value errors leave~~ done — filed 2026-12-15 as cmdguard#44 (narrowed: the sentinel exists, the runtime wiring does not)
+    ~~`ExecuteWithArgs` without a sentinel. S.~~
+19. ~~§ (repo: cmdguard) File or fix: `testutil.AssertDescribeContract` is not~~ done — filed 2026-12-15 as cmdguard#45
+    ~~in the published v5.1.0 module; the cmdguard skill tells consumers it is.~~
+    ~~S.~~
 20. § (repo: BuildFlow) File: the result cache replays a finding whose cause
     is fixed (securitymd), and `--fix` runs the dependency update. S.
-21. § (repo: go-output) File: the Markdown separator row is one character
-    narrower than its columns. S.
+21. ~~§ (repo: go-output) File: the Markdown separator row is one character~~ done — filed 2026-12-15 as go-output#41
+    ~~narrower than its columns. S.~~
 22. § (repo: crush-config) Add the lessons: the daemon's hook between read
     and write; a flaky spec from an external tool's order; a root command
     outside the middleware chain. S.
 23. § (modloc) Review `.golangci.yml` setting by setting. S.
 24. § (modloc) Home Manager module against the real Home Manager input. S.
-25. § (modloc) `nix flake check` on a clean checkout. S.
-26. § (modloc) The unreadable-subtree leg through the built binary. S.
-27. § (modloc) `internal/cli` is at 87.7 %: the uncovered lines are the
-    construction-error branch of `Run`; cover it or record why not. S.
+25. ~~§ (modloc) `nix flake check` on a clean checkout. S.~~ done — clean-clone check rc=0 in the 11-27 pass (c61d276..d0b91e9); nix flake check green again 2026-12-15
+26. ~~§ (modloc) The unreadable-subtree leg through the built binary. S.~~ done — 2026-12-15: runs inside the nix build sandbox (no VACUOUS in the package-runtime log, check passed)
+27. ~~§ (modloc) `internal/cli` is at 87.7 %: the uncovered lines are the~~ done — 2026-12-15: internal/cli at 92.5 %; reachable branches covered by helpers_internal_test.go, Run's construction-error branch recorded unreachable-by-construction
+    ~~construction-error branch of `Run`; cover it or record why not. S.~~
 28. § (modloc) README sample with a versioned install once `v0.1.0` exists. S.
 29. ⚠ (nixos-modules) Upstream `scc` issue: park permanently? modloc no
     longer depends on it.
 30. ⚠ (nixos-modules) The `[0.2.0]` tag: cut it now, or once with the
     retirement included?
-31. § Trash the residue: `/tmp/modloc-scratch`, `/tmp/modloc-runbook-probe`,
-    `~/.cache/modloc-fix` (11-25), modloc `reports/`. 5min.
+31. ~~§ Trash the residue: `/tmp/modloc-scratch`, `/tmp/modloc-runbook-probe`,~~ done — 2026-12-15: /tmp and ~/.cache paths verified absent; modloc reports/ trashed
+    ~~`~/.cache/modloc-fix` (11-25), modloc `reports/`. 5min.~~
 32. § (modloc) Verify the mirror-token claim in `AGENTS.md` before relying on
     it for the CI location. 5min.
 33. § (nixos-modules) The 06:05 report's e.2 sentence becomes true with item
